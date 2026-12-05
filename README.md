@@ -147,6 +147,16 @@ NPC 不会移动、不会受伤、不占玩家位。参数在创建后无法修�
 
 这个状态会存进存档，重启后机器人还是不用鞘翅。
 
+### 图腾和药水
+
+- **图腾**：背包里有不死图腾就自动换到副手（原版只认手上的图腾）。副手已经有盾牌时不动——盾和副手图腾抢同一个格子，优先保盾。
+- **扔药水**：溅射的迅捷 / 力量等 buff 低头砸自己脚下，效果剩不到 10 秒会自动补一瓶；缓慢 / 虚弱 / 中毒这类 debuff 在 9 格内瞄准你扔；血量一半以下先扔 / 喝治疗药水。
+- **喝药水**：可饮用的药水会站定喝掉（喝完把武器换回手上），边喝边往后退。贴身乱战时只有低血量才会停下来喝。
+
+### 追人还是打远程
+
+机器人默认**追人**。只有你连续 3 秒都待在 9 格以外、而且没往它那边冲，它才会把弓拿出来；你一压进 9 格，它立刻收弓换近战贴上来。
+
 ---
 
 ## 挂机限时
@@ -377,6 +387,16 @@ By default a bot inherits whatever elytra you carry and will take off to chase y
 `--noely` works before or after the tier, and with no tier: `/pvpbot --noely` is a tier 1 bot without an elytra.
 
 The flag is saved with the bot, so it still refuses the elytra after a restart.
+
+### Totems and potions
+
+- **Totems**: a totem of undying in the inventory is moved to the offhand automatically (vanilla only checks the hands). The offhand is left alone while it holds a shield — a shield and an offhand totem share one slot, and the shield wins.
+- **Throwing**: splash potions with speed / strength are thrown straight down at its own feet, and re-thrown when an effect has under 10 seconds left; splash slowness / weakness / poison is thrown at you from up to 9 blocks; below half health it throws or drinks a healing potion first.
+- **Drinking**: drinkable potions are drunk standing still (the weapon goes back into the hand afterwards) while backing away. In a close fight it only stops to drink when its health is low.
+
+### Chase or shoot
+
+A bot **chases** by default. It only takes a bow out after you have stayed more than 9 blocks away for 3 seconds without closing in, and puts the bow away the moment you get inside 9 blocks.
 
 ---
 

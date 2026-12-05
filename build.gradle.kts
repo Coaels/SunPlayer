@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.sunplayer"
-version = "0.13.2"
+version = "0.13.3"
 
 repositories {
     mavenCentral()

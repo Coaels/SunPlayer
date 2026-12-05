@@ -2549,3 +2549,71 @@ pvp = difficulty | (noElytra ? PVP_NO_ELYTRA : 0)   // PVP_NO_ELYTRA = 0x100
 | 一边用 curl 每 30ms 打接口、一边执行 `/sunplayer SkinFake skin Notch` | 6 次重试后成功：日志 `已把 SkinFake 的皮肤换成 Notch（操作者 Rcon）`，`skin: Notch` 落盘 |
 | 旧版本的同一时刻 | 直接报「找不到正版玩家 Notch」 |
 | Folia 1.21.11 | 同样成功，`skin: jeb_` 落盘，无异常 |
+
+## 48. 机器人会切图腾、喝/扔药水，远程武器改成「对方躲久了才切」（0.13.3）
+
+### 48.1 需求
+- 机器人会切不死图腾（自动换到副手）
+- 会扔药水：迅捷 / 力量这类 buff 扔给自己，效果快到时间再补一次；缓慢等 debuff 扔给对手；低血量扔治疗药水
+- 不只是扔，也要会**喝**药水
+- 远程武器切换要改：只有主人**长时间**远离时才切远程，否则就是在追人
+
+### 48.2 图腾
+原版死亡保护只检查两只手（`LivingEntity#checkTotemDeathProtection` 遍历 `InteractionHand.values()`），背包里的图腾不会生效。假人不会开背包，所以由 `PvpMode#tickTotem()` 每 5 tick 检查一次副手：
+
+| 副手现状 | 行为 |
+|---|---|
+| 已经是图腾 | 不动 |
+| 是盾牌（带 `blocks_attacks`） | 不动——盾和副手图腾抢同一个格子，有盾的流派优先保盾 |
+| 空 / 其他东西 | 把手上或背包里的整组图腾换进副手，原来的副手物品换回那个槽位（不丢东西） |
+
+换手会打断正在喝的东西 / 拉开的弓 / 举起的盾，所以 `isUsingItem()` 为真时这一轮直接跳过。
+
+### 48.3 药水
+**分两类走两条路**，因为服务端只有「正在使用物品」这一个槽：
+
+- **溅射药水（`SPLASH_POTION`）= 扔**，一 tick 出手：
+  - 有益效果 → 低头（`XRot = 85`）砸自己脚下，溅射范围把自己罩住
+  - 有害效果 → 距离 ≤ 9 格且有视线时瞄准主人扔出去
+  - 走 `ServerPlayerGameMode#useItem`，和真客户端同一条路径（生成投掷物、扣物品、`PlayerLaunchProjectileEvent`、物品冷却都照常）
+- **可饮用（`POTION`）= 喝**：`startUsingItem` 之后原版 tick 自己走 32 tick 完成，`Consumable` / `PotionContents` 生效
+
+`updateEating` 因此改名成 `updateConsuming`：食物和可饮用药水共用同一个「正在使用物品」状态（原有的 `eating` / `eatTicks` / `eatSwapSlot` 等字段全部改成 `consuming*`），喝药水比吃东西优先。
+
+选择逻辑（`potionRole` / `potionWorthwhile` / `findPotion`）：
+
+| 判断 | 规则 |
+|---|---|
+| 这瓶给谁 | 只有有益效果 → 自己；只有有害效果 → 对手；混合（自定义）→ 一律不用 |
+| 值不值得用 | 身上没有这个效果；或者剩余时间 ≤ 200 tick（10 秒）且等级不比身上高；瞬间治疗 / 瞬间伤害永远值得 |
+| 低血量 | 血量 ≤ 50% 时先找**带瞬间治疗**的那瓶（先喝，喝不到再扔） |
+| buff | 血量不低时只在「不贴身」（距离 ≥ 5 或没交战中）才站着喝；溅射则随时可以砸脚 |
+| 间隔 | 两瓶之间 40 tick，避免一口闷完一背包 |
+| 冷却 | 物品冷却中的药水不算候选（`itemOnCooldown`） |
+
+### 48.4 远程武器：追人优先
+`chooseWeapon()` 原来只看「这一刻够不够远」：主人在 10 格外喘口气，假人就收刀拉弓；几秒后主人再贴回来，假人才开始追——看起来该追的时候不追。
+
+新增 `farAwayTicks`（每 tick 在 `trackPosition()` 里更新）：
+
+- 主人距离 ≥ 9 格、有视线、接近速度 ≤ 0.03 格/tick（没往假人这边冲）→ 计数 +1
+- 任何一条不满足（贴近、冲过来、被挡住、主人消失）→ 立刻清零
+- 只有 `farAwayTicks ≥ 60`（连续 3 秒）才允许**拿起**远程武器
+- 已经在拿弓时，要求同样的「还在远处」；一旦主人压进 9 格就换成近战追人
+
+### 48.5 参数
+| 常量 | 值 | 含义 |
+|---|---|---|
+| `TOTEM_CHECK_INTERVAL` | 5 tick | 副手检查间隔 |
+| `POTION_HEAL_HEALTH_FRACTION` | 0.50 | 先喝 / 扔治疗药水的血量线 |
+| `POTION_REFRESH_TICKS` | 200 tick | 效果剩余时间少于这个就补一瓶 |
+| `POTION_COOLDOWN_TICKS` | 40 tick | 两瓶药水之间的间隔 |
+| `POTION_THROW_DISTANCE` | 9.0 格 | debuff 的最远投掷距离 |
+| `RANGED_ENGAGE_DISTANCE` | 9.0 格 | 算「远离」的距离 |
+| `RANGED_PATIENCE_TICKS` | 60 tick | 连续远离多久才切远程 |
+| `RANGED_CLOSING_TOLERANCE` | 0.03 格/tick | 超过这个接近速度就不算远离 |
+
+### 48.6 已知限制
+- 副手同时要盾又要图腾时选盾（原版这两样抢同一个槽，不能都要）
+- 自定义混合药水（同时带增益和减益）一律不用，避免替玩家做错误决定
+- 空手 / 主手只有图腾的极端背包会让假人有一 tick 空手，下一 tick 会自动重新挑武器

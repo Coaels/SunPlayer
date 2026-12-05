@@ -2,12 +2,15 @@ package com.sunplayer;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,6 +23,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.KineticWeapon;
 import net.minecraft.world.item.component.PiercingWeapon;
 import net.minecraft.world.level.ClipContext;
@@ -37,7 +41,9 @@ import java.util.UUID;
 /**
  * PVP behaviour for one fake player: chase the owner, swing when the weapon is charged, strafe,
  * dodge and block with a shield. Uses every melee weapon plus bows, crossbows, tridents and spears,
- * eats when hurt and flees while eating.
+ * eats and drinks potions when hurt and flees while the bottle goes down, keeps a totem of undying
+ * in the offhand, throws splash potions at its own feet for buffs and at the owner for debuffs, and
+ * only takes a bow out after the owner has kept their distance for a while.
  *
  * <p>Everything runs from {@link FakePlayer#tick()} — {@link #beforeTick()} before the vanilla tick
  * (so the movement code sees the input) and {@link #afterTick()} after it (so the attack is measured
@@ -103,17 +109,46 @@ public final class PvpMode {
     private static final float GOLDEN_APPLE_HEALTH_FRACTION = 0.35F;
 
     /** 吃完一口之后至少隔这么久才会再吃，避免一直举着食物。 */
-    private static final int EAT_COOLDOWN_TICKS = 40;
+    private static final int CONSUME_COOLDOWN_TICKS = 40;
 
-    /** 一次进食最多等这么久（原版最长的食物也就 32 tick），超时说明状态卡住了。 */
-    private static final int EAT_TIMEOUT_TICKS = 200;
+    /** 一次进食 / 喝药最多等这么久（原版最长的食物也就 32 tick），超时说明状态卡住了。 */
+    private static final int CONSUME_TIMEOUT_TICKS = 200;
 
     /** 边吃边逃：主人进入这个距离就往后跑。 */
     private static final double EAT_FLEE_DISTANCE = 9.0D;
 
+    /** 副手槽位（0-8 快捷栏，9-35 背包，36-39 盔甲，40 副手）。 */
+    private static final int OFFHAND_SLOT = 40;
+
+    /** 图腾多久检查一次副手：太频繁是白算，太慢会在两次伤害之间来不及。 */
+    private static final int TOTEM_CHECK_INTERVAL = 5;
+
+    /** 血量低于这个比例就先喝 / 扔治疗药水，再考虑食物（食物回得慢）。 */
+    private static final float POTION_HEAL_HEALTH_FRACTION = 0.5F;
+
+    /** 药水的效果剩余时间低于这么多 tick 就补一瓶（0.13.3：快到时间自动再扔/再喝一次）。 */
+    private static final int POTION_REFRESH_TICKS = 200;
+
+    /** 两瓶药水之间的间隔，免得一口气把一背包药水全灌下去。 */
+    private static final int POTION_COOLDOWN_TICKS = 40;
+
+    /** 贴着主人这么近还给对面上 buff 药水是白扔；超过这个距离 debuff 也扔不到位。 */
+    private static final double POTION_THROW_DISTANCE = 9.0D;
+
     /** 远程武器喜欢的交战距离：低于这个距离就往后退，高于上限就追近。 */
     private static final double RANGED_MIN_DISTANCE = 6.0D;
     private static final double RANGED_MAX_DISTANCE = 14.0D;
+
+    /**
+     * 切远程武器的门槛（0.13.3）：主人必须连续这么远、而且没在往假人这边冲，才值得把弓拿出来。
+     * 否则就是追人——以前的判断只看"这一刻够不够远"，主人在 9 格外停顿一下，假人就收刀拉弓，
+     * 结果该追的时候不追。
+     */
+    private static final double RANGED_ENGAGE_DISTANCE = 9.0D;
+    /** 连续远离这么久（3 秒）才算"他在躲我"，只有这时才切远程武器。 */
+    private static final int RANGED_PATIENCE_TICKS = 60;
+    /** 接近速度超过这个数就不算"远离"：主人在往假人这边跑，那就先追。 */
+    private static final double RANGED_CLOSING_TOLERANCE = 0.03D;
 
     /** 距离被压到这个数以内，弓/弩/三叉戟就是负担了：射一发或者直接收起来换近战。 */
     private static final double RANGED_ABORT_DISTANCE = 4.0D;
@@ -446,16 +481,27 @@ public final class PvpMode {
     /** Arrows / tridents actually fired, only for the debug line and diagnostics. */
     private long shots;
 
-    /** Auto-eat state: a food item is being held down. */
-    private boolean eating;
-    private int eatTicks;
-    private int eatCooldown;
-    /** Display name of the food being eaten, for the debug line. */
-    private String eatingName = "";
+    /**
+     * Auto-consume state: a food item or a drinkable potion is being held down. Food and potions
+     * share this state because the server only has one "using item" slot: a shield, a drawn bow,
+     * a raised spear and a bottle all fight for the same spot.
+     */
+    private boolean consuming;
+    private int consumeTicks;
+    private int consumeCooldown;
+    /** Display name of the food / potion being consumed, for the debug line. */
+    private String consumingName = "";
     /** Hotbar slot that was selected before the meal, restored afterwards. */
-    private int eatPreviousSelected = -1;
-    /** Inventory slot the food was taken from; swapped back when the meal ends ({@code -1} = none). */
-    private int eatSwapSlot = -1;
+    private int consumePreviousSelected = -1;
+    /** Inventory slot the item was taken from; swapped back when the meal ends ({@code -1} = none). */
+    private int consumeSwapSlot = -1;
+
+    /** Ticks the owner has continuously been far away and not closing in; gates the bow (0.13.3). */
+    private int farAwayTicks;
+    /** Countdown between two offhand checks for a totem of undying. */
+    private int totemCheckTicks;
+    /** Ticks before another potion may be thrown (the drinking path has its own cooldown). */
+    private int potionCooldown;
     /** The loadout the fake inherited at the start of the mode, re-applied if it dies and respawns. */
     private final ItemStack[] loadout;
     /** Whether the first tick copies the owner's gear (only when the mode is opened, not on respawn). */
@@ -567,19 +613,25 @@ public final class PvpMode {
         }
         this.refreshWeapon();
         this.updateTimers();
-        this.updateEating();
-        if (this.eating) {
-            // Eat and run: retreat from the owner while the food goes down.
+        this.updateConsuming();
+        if (this.consuming) {
+            // Eat / drink and run: retreat from the owner while the bottle goes down.
             this.look();
-            this.fleeWhileEating();
+            this.fleeWhileConsuming();
             return;
         }
+        // Offhand safety net, then the bottles that are thrown rather than drunk. Both are skipped
+        // while something is being used: a shield, a bow draw and a totem swap all want the same
+        // hand, and yanking an item out of it cancels whatever the fake was doing.
+        this.tickTotem();
+        this.tickPotionThrow();
         if (!this.engaged) {
             // Owner is gone (offline, dead, other world, too far): stand still, keep looking forward.
             this.actions.pvpInput(0.0F, 0.0F, false, false);
             this.setBlocking(false);
             this.cancelSpear();
             this.aerial = false;
+            this.farAwayTicks = 0;
             if (this.player.isFallFlying()) {
                 // Still in the air: glide down instead of dropping out of the sky. If the owner is
                 // simply out of chase range (a fast elytra chase overshoots it), keep steering at
@@ -702,7 +754,7 @@ public final class PvpMode {
 
     /** Runs after the vanilla tick: swings when the weapon is charged and the owner is in reach. */
     void afterTick() {
-        if (this.eating) {
+        if (this.consuming) {
             return;
         }
         if (this.weapon.ranged()) {
@@ -855,8 +907,8 @@ public final class PvpMode {
     void cleanup() {
         this.setBlocking(false);
         this.cancelSpear();
-        this.cancelEatingUse();
-        this.stopEating();
+        this.cancelConsumeUse();
+        this.stopConsuming();
         this.cancelRanged();
         this.actions.pvpInput(0.0F, 0.0F, false, false);
         this.dodgeTicks = 0;
@@ -867,6 +919,7 @@ public final class PvpMode {
         this.owner = null;
         this.aerial = false;
         this.gliding = false;
+        this.farAwayTicks = 0;
     }
 
     // ------------------------------------------------------------ gear / weapons
@@ -1067,15 +1120,22 @@ public final class PvpMode {
             }
         } else {
             boolean sight = this.hasSight();
+            // 0.13.3: 远程武器不再是"这一刻够远就换"，而是"他已经躲了一阵子"。
+            // farAwayTicks 只在主人连续待在 RANGED_ENGAGE_DISTANCE 以外、而且没往假人这边冲
+            // 的时候累加；一靠近或者一冲过来就清零。所以主人正常拉扯、贴身对砍的时候，假人
+            // 会一直用近战追人，只有对方真的跑到远处躲着（3 秒）才拉弓。
+            boolean farEnough = this.farAwayTicks >= RANGED_PATIENCE_TICKS;
             // A draw takes 20+ ticks. Only take the bow out when the owner cannot be on top of the
             // fake before the arrow leaves; a drawing bot that gets rushed is a free kill.
             double safe = this.safeDrawDistance();
             boolean keepRanged = current.isRanged() && sight
                     && this.rangedLockout <= 0
+                    && this.farAwayTicks > 0
                     && d >= this.keepRangedDistance();
             boolean takeRanged = sight
                     && this.rangedLockout <= 0
                     && this.hurtRecently <= 0
+                    && farEnough
                     && d >= safe
                     && this.canRetreat();
             if (keepRanged || takeRanged) {
@@ -1540,7 +1600,7 @@ public final class PvpMode {
         }
         ItemStack stack = this.player.getMainHandItem();
         KineticWeapon kinetic = stack.isEmpty() ? null : stack.get(DataComponents.KINETIC_WEAPON);
-        if (kinetic == null || this.owner == null || this.eating
+        if (kinetic == null || this.owner == null || this.consuming
                 || !this.owner.isAlive() || this.owner.isCreative() || this.owner.isSpectator()) {
             this.cancelSpear();
             return;
@@ -1769,7 +1829,7 @@ public final class PvpMode {
         if (this.maceJumpTicks > 0) {
             this.maceJumpTicks--;
         }
-        if (!this.engaged || this.owner == null || this.eating || this.gliding) {
+        if (!this.engaged || this.owner == null || this.consuming || this.gliding) {
             return;
         }
         if (this.owner.isCreative() || this.owner.isSpectator() || !this.owner.isAlive()) {
@@ -2121,53 +2181,72 @@ public final class PvpMode {
      * Starts eating below {@link #EAT_HEALTH_FRACTION} of max health and ends the meal when the
      * vanilla use state ends. Food is picked by nutrition (golden apples first when badly hurt) and
      * moved into the selected hotbar slot, because a fake cannot open its inventory.
+     *
+     * <p>0.13.3: 喝药水和吃东西共用这一个状态，因为服务端只有"正在使用物品"这一个槽：盾牌、
+     * 拉弓、举矛和喝药水抢的是同一个位置。药水优先——瞬间治疗是战斗中唯一来得及的回血手段，
+     * buff 药水在效果快消失时也要主动补。
      */
-    private void updateEating() {
-        if (this.eating) {
+    private void updateConsuming() {
+        if (this.consuming) {
             if (this.player.isDeadOrDying() || this.player.isRemoved()) {
-                this.stopEating();
+                this.stopConsuming();
                 return;
             }
             if (!this.player.isUsingItem()) {
                 if (FakeConnection.debugMessages) {
                     Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
-                            + " pvp 吃完了 " + this.eatingName + "，血量="
+                            + " pvp 用完 " + this.consumingName + "，血量="
                             + String.format(Locale.ROOT, "%.1f", this.player.getHealth()));
                 }
-                this.stopEating();
-                this.eatCooldown = EAT_COOLDOWN_TICKS;
+                this.stopConsuming();
+                this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
                 return;
             }
-            if (++this.eatTicks > EAT_TIMEOUT_TICKS) {
-                this.cancelEatingUse();
-                this.stopEating();
-                this.eatCooldown = EAT_COOLDOWN_TICKS;
+            if (++this.consumeTicks > CONSUME_TIMEOUT_TICKS) {
+                this.cancelConsumeUse();
+                this.stopConsuming();
+                this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
             }
             return;
         }
-        if (this.eatCooldown > 0) {
-            this.eatCooldown--;
+        if (this.consumeCooldown > 0) {
+            this.consumeCooldown--;
             return;
         }
-        if (this.player.isDeadOrDying() || this.player.getHealth() > this.player.getMaxHealth() * EAT_HEALTH_FRACTION) {
+        if (this.player.isDeadOrDying()) {
             return;
         }
-        this.startEating();
+        // 1. 药水：低血量先喝治疗，安全的时候补 buff。
+        int potion = this.chooseDrinkSlot();
+        if (potion >= 0) {
+            this.startConsuming(potion);
+            return;
+        }
+        // 2. 食物：饿了才吃。
+        if (this.player.getHealth() > this.player.getMaxHealth() * EAT_HEALTH_FRACTION) {
+            return;
+        }
+        this.startConsuming(this.chooseFoodSlot());
     }
 
-    private void startEating() {
-        int slot = this.chooseFoodSlot();
-        if (slot < 0) {
-            // Nothing edible (or hunger is full and the food cannot be eaten then, or every food is
-            // still on its server-side cooldown): stop retrying every tick.
-            this.eatCooldown = EAT_COOLDOWN_TICKS;
+    /**
+     * Moves the item in {@code slot} into the selected hotbar slot and starts using it.
+     *
+     * @param slot food or drinkable-potion slot, or {@code -1} when nothing is worth consuming
+     */
+    private void startConsuming(int slot) {
+        if (slot < 0 || slot >= INVENTORY_SLOTS) {
+            // Nothing edible / drinkable (or every candidate was on cooldown): stop retrying
+            // every tick.
+            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
             return;
         }
         ItemStack candidate = this.player.getInventory().getItem(slot);
-        if (candidate.isEmpty() || !candidate.has(DataComponents.FOOD) || this.itemOnCooldown(candidate)) {
-            // The server put this food on cooldown (a 15-second bread rule, a use_cooldown
-            // component, …). A real client's right click does nothing, so the fake must not eat.
-            this.eatCooldown = EAT_COOLDOWN_TICKS;
+        if (candidate.isEmpty() || this.itemOnCooldown(candidate)
+                || !(candidate.has(DataComponents.FOOD) || candidate.is(Items.POTION))) {
+            // The server put this item on cooldown (a 15-second bread rule, a use_cooldown
+            // component, …). A real client's right click does nothing, so the fake must not use it.
+            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
             return;
         }
         this.setBlocking(false);
@@ -2178,33 +2257,33 @@ public final class PvpMode {
         }
         var inventory = this.player.getInventory();
         int selected = inventory.getSelectedSlot();
-        this.eatPreviousSelected = selected;
-        this.eatSwapSlot = -1;
+        this.consumePreviousSelected = selected;
+        this.consumeSwapSlot = -1;
         if (slot >= 0 && slot <= 8) {
-            // Food is already in the hotbar: just select it.
+            // Food / potion is already in the hotbar: just select it.
             inventory.setSelectedSlot(slot);
         } else {
-            // Food sits in the main inventory / offhand: swap it into the selected hotbar slot and
-            // remember where it came from, so the weapon goes back into the hand after the meal.
-            ItemStack food = inventory.getItem(slot);
+            // It sits in the main inventory / offhand: swap it into the selected hotbar slot and
+            // remember where it came from, so the weapon goes back into the hand afterwards.
+            ItemStack item = inventory.getItem(slot);
             ItemStack previous = inventory.getItem(selected);
-            inventory.setItem(selected, food);
+            inventory.setItem(selected, item);
             inventory.setItem(slot, previous.isEmpty() ? ItemStack.EMPTY : previous);
             inventory.setSelectedSlot(selected);
-            this.eatSwapSlot = slot;
+            this.consumeSwapSlot = slot;
         }
         ItemStack held = this.player.getMainHandItem();
-        if (held.isEmpty() || !held.has(DataComponents.FOOD)) {
-            this.eatCooldown = EAT_COOLDOWN_TICKS;
+        if (held.isEmpty() || !(held.has(DataComponents.FOOD) || held.is(Items.POTION))) {
+            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
             return;
         }
         this.player.startUsingItem(InteractionHand.MAIN_HAND);
-        this.eating = true;
-        this.eatTicks = 0;
-        this.eatingName = held.getHoverName().getString();
+        this.consuming = true;
+        this.consumeTicks = 0;
+        this.consumingName = held.getHoverName().getString();
         if (FakeConnection.debugMessages) {
             Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
-                    + " pvp eat food=" + this.eatingName + " 槽位=" + selected
+                    + " pvp 开始用 " + this.consumingName + " 槽位=" + selected
                     + " 血量=" + String.format(Locale.ROOT, "%.1f", this.player.getHealth())
                     + " 距离=" + String.format(Locale.ROOT, "%.2f", this.distance));
         }
@@ -2275,8 +2354,8 @@ public final class PvpMode {
         return bestHarmful;
     }
 
-    /** Backs away from the owner while the food is being eaten, then stands still when safe. */
-    private void fleeWhileEating() {
+    /** Backs away from the owner while the bottle / food goes down, then stands still when safe. */
+    private void fleeWhileConsuming() {
         float forward = 0.0F;
         float strafe = 0.0F;
         boolean jump = false;
@@ -2295,39 +2374,378 @@ public final class PvpMode {
         this.actions.pvpInput(forward, strafe, jump, false);
     }
 
-    /** Ends the eating state without touching the use state (the caller owns that). */
-    private void stopEating() {
-        this.eating = false;
-        this.eatTicks = 0;
-        this.eatingName = "";
-        this.restoreAfterEating();
+    /** Ends the consuming state without touching the use state (the caller owns that). */
+    private void stopConsuming() {
+        this.consuming = false;
+        this.consumeTicks = 0;
+        this.consumingName = "";
+        this.restoreAfterConsuming();
     }
 
     /**
      * Puts the weapon / previous hotbar slot back once the meal is over.
      *
-     * <p>Without this the food would stay in the main hand after being eaten (the swap into the
-     * selected slot replaced whatever was held) and the fake would keep punching with an apple.
+     * <p>Without this the food (or the empty bottle the potion left behind) would stay in the main
+     * hand after being used — the swap into the selected slot replaced whatever was held — and the
+     * fake would keep punching with an apple.
      */
-    private void restoreAfterEating() {
+    private void restoreAfterConsuming() {
         var inventory = this.player.getInventory();
         int selected = inventory.getSelectedSlot();
-        if (this.eatSwapSlot >= 0 && this.eatSwapSlot != selected && this.eatSwapSlot < INVENTORY_SLOTS) {
-            ItemStack food = inventory.getItem(selected);
-            ItemStack original = inventory.getItem(this.eatSwapSlot);
+        if (this.consumeSwapSlot >= 0 && this.consumeSwapSlot != selected
+                && this.consumeSwapSlot < INVENTORY_SLOTS) {
+            ItemStack used = inventory.getItem(selected);
+            ItemStack original = inventory.getItem(this.consumeSwapSlot);
             inventory.setItem(selected, original.isEmpty() ? ItemStack.EMPTY : original);
-            inventory.setItem(this.eatSwapSlot, food.isEmpty() ? ItemStack.EMPTY : food);
+            inventory.setItem(this.consumeSwapSlot, used.isEmpty() ? ItemStack.EMPTY : used);
         }
-        if (this.eatPreviousSelected >= 0 && this.eatPreviousSelected <= 8) {
-            inventory.setSelectedSlot(this.eatPreviousSelected);
+        if (this.consumePreviousSelected >= 0 && this.consumePreviousSelected <= 8) {
+            inventory.setSelectedSlot(this.consumePreviousSelected);
         }
-        this.eatSwapSlot = -1;
-        this.eatPreviousSelected = -1;
+        this.consumeSwapSlot = -1;
+        this.consumePreviousSelected = -1;
     }
 
-    private void cancelEatingUse() {
+    private void cancelConsumeUse() {
         if (this.player.isUsingItem()) {
             this.player.stopUsingItem();
+        }
+    }
+
+    // --------------------------------------------------------------- auto-potion
+
+    /** 这瓶药水是对自己有用、对对手有用，还是（混合 / 无效果）别碰。 */
+    private enum PotionRole {
+        SELF,
+        HOSTILE,
+        NONE
+    }
+
+    private static PotionRole potionRole(ItemStack stack) {
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null) {
+            return PotionRole.NONE;
+        }
+        boolean beneficial = false;
+        boolean harmful = false;
+        for (MobEffectInstance instance : contents.getAllEffects()) {
+            if (instance.getEffect().value().isBeneficial()) {
+                beneficial = true;
+            } else {
+                harmful = true;
+            }
+        }
+        if (beneficial && !harmful) {
+            return PotionRole.SELF;
+        }
+        // 混合药水（自定义的、带副作用的）不拿来赌：喝错一瓶比不喝更亏。
+        return harmful && !beneficial ? PotionRole.HOSTILE : PotionRole.NONE;
+    }
+
+    /** 这瓶药水里有没有某个效果（例如瞬间治疗药水只有它）。 */
+    private static boolean hasPotionEffect(ItemStack stack, Holder<MobEffect> effect) {
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null) {
+            return false;
+        }
+        for (MobEffectInstance instance : contents.getAllEffects()) {
+            if (instance.getEffect().value() == effect.value()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 这瓶药水是不是全是瞬间效果（瞬间治疗 / 瞬间伤害）。
+     *
+     * <p>瞬间效果没有持续时间，所以 {@link #potionWorthwhile} 永远说"值得用"——满血时喝治疗药水
+     * 就是纯浪费。补 buff 的那一轮因此把这类药水排除掉，只有血量低时才轮到它们。
+     */
+    private static boolean potionAllInstant(ItemStack stack) {
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null) {
+            return false;
+        }
+        boolean any = false;
+        for (MobEffectInstance instance : contents.getAllEffects()) {
+            any = true;
+            if (!instance.getEffect().value().isInstantenous()) {
+                return false;
+            }
+        }
+        return any;
+    }
+
+    /**
+     * 这瓶药水现在值不值得用：身上没有这个效果，或者效果快没了（{@link #POTION_REFRESH_TICKS}）。
+     *
+     * <p>{@code subject} 是要吃效果的人——给自己上 buff 时是假人，给对手扔 debuff 时是主人。
+     */
+    private boolean potionWorthwhile(ItemStack stack, LivingEntity subject, boolean beneficial) {
+        PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+        if (contents == null) {
+            return false;
+        }
+        for (MobEffectInstance wanted : contents.getAllEffects()) {
+            MobEffect effect = wanted.getEffect().value();
+            if (effect.isBeneficial() != beneficial) {
+                continue;
+            }
+            if (effect.isInstantenous()) {
+                // 瞬间治疗 / 瞬间伤害没有持续时间，每次用都有意义。
+                return true;
+            }
+            MobEffectInstance have;
+            try {
+                have = subject.getEffect(wanted.getEffect());
+            } catch (Throwable t) {
+                // 在 Folia 上读别的区域里的对手可能失败：宁可扔一瓶也别永远不扔。
+                return true;
+            }
+            if (have == null) {
+                return true;
+            }
+            if (have.getDuration() > POTION_REFRESH_TICKS) {
+                continue; // 这个效果还够久，不用补
+            }
+            if (have.getAmplifier() > wanted.getAmplifier()) {
+                continue; // 身上是更强的，别用弱的覆盖
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 找出一个适合现在用的药水槽位，{@code -1} 表示没有。
+     *
+     * @param drinkable  {@code true} 找可饮用的（{@code POTION}），{@code false} 找溅射的
+     *                   （{@code SPLASH_POTION}）
+     * @param role       这瓶是要给自己的还是给对手的
+     * @param beneficial {@code true} 只看有益效果，{@code false} 只看有害效果
+     * @param subject    效果落在谁身上
+     * @param healOnly   只看带瞬间治疗的药水
+     * @param skipInstant 跳过纯瞬间药水（补 buff 时用，别拿治疗药水当水喝）
+     */
+    private int findPotion(boolean drinkable, PotionRole role, boolean beneficial,
+                           LivingEntity subject, boolean healOnly, boolean skipInstant) {
+        if (subject == null) {
+            return -1;
+        }
+        var inventory = this.player.getInventory();
+        for (int slot = 0; slot < INVENTORY_SLOTS; slot++) {
+            if (slot >= 36 && slot <= 39) {
+                continue; // armour slots never hold potions
+            }
+            ItemStack stack = inventory.getItem(slot);
+            if (stack.isEmpty() || this.itemOnCooldown(stack)) {
+                continue;
+            }
+            if (drinkable ? !stack.is(Items.POTION) : !stack.is(Items.SPLASH_POTION)) {
+                continue;
+            }
+            if (potionRole(stack) != role) {
+                continue;
+            }
+            if (healOnly && !hasPotionEffect(stack, MobEffects.INSTANT_HEALTH)) {
+                continue;
+            }
+            if (skipInstant && potionAllInstant(stack)) {
+                continue;
+            }
+            if (!this.potionWorthwhile(stack, subject, beneficial)) {
+                continue;
+            }
+            return slot;
+        }
+        return -1;
+    }
+
+    /** 现在该喝哪瓶药水；{@code -1} 表示不喝。 */
+    private int chooseDrinkSlot() {
+        boolean low = this.player.getHealth()
+                <= this.player.getMaxHealth() * POTION_HEAL_HEALTH_FRACTION;
+        if (low) {
+            // 先救命：瞬间治疗比任何 buff 都值钱。
+            int heal = this.findPotion(true, PotionRole.SELF, true, this.player, true, false);
+            if (heal >= 0) {
+                return heal;
+            }
+        }
+        // buff 药水要站定 1.6 秒才喝完，贴脸乱战的时候先用刀，除非血量已经很低。
+        boolean calm = !this.engaged || this.distance >= 5.0D;
+        if (!calm && !low) {
+            return -1;
+        }
+        return this.findPotion(true, PotionRole.SELF, true, this.player, false, true);
+    }
+
+    /** 该往自己脚下扔哪瓶溅射药水；{@code -1} 表示不扔。 */
+    private int chooseSelfSplashSlot() {
+        boolean low = this.player.getHealth()
+                <= this.player.getMaxHealth() * POTION_HEAL_HEALTH_FRACTION;
+        if (low) {
+            int heal = this.findPotion(false, PotionRole.SELF, true, this.player, true, false);
+            if (heal >= 0) {
+                return heal;
+            }
+        }
+        return this.findPotion(false, PotionRole.SELF, true, this.player, false, true);
+    }
+
+    /** 该往对手身上扔哪瓶 debuff 药水；{@code -1} 表示不扔。 */
+    private int chooseOwnerSplashSlot() {
+        if (!this.engaged || this.owner == null
+                || this.distance > POTION_THROW_DISTANCE || !this.hasSight()) {
+            return -1;
+        }
+        return this.findPotion(false, PotionRole.HOSTILE, false, this.owner, false, false);
+    }
+
+    /**
+     * 扔药水：先考虑削对手（缓慢、虚弱、中毒…），再考虑给自己上 buff。
+     *
+     * <p>投掷和饮用分开：溅射药水一 tick 就出手，不用站着；饮用要在原地喝 1.6 秒，交给
+     * {@link #updateConsuming()}。
+     */
+    private void tickPotionThrow() {
+        if (this.potionCooldown > 0) {
+            this.potionCooldown--;
+            return;
+        }
+        if (!this.engaged || this.owner == null || this.player.isUsingItem()) {
+            // 拉弓、举盾、喝药水的时候腾不出手扔瓶子。
+            return;
+        }
+        int slot = this.chooseOwnerSplashSlot();
+        boolean atOwner = slot >= 0;
+        if (!atOwner) {
+            slot = this.chooseSelfSplashSlot();
+        }
+        if (slot < 0 || !this.throwPotion(slot, atOwner)) {
+            return;
+        }
+        this.potionCooldown = POTION_COOLDOWN_TICKS;
+    }
+
+    /**
+     * 把第 {@code slot} 格的溅射药水扔出去：{@code atOwner} 时瞄准主人，否则对着脚下砸（溅自己）。
+     *
+     * @return {@code true} 当药水真的离手了
+     */
+    private boolean throwPotion(int slot, boolean atOwner) {
+        var inventory = this.player.getInventory();
+        int selected = inventory.getSelectedSlot();
+        boolean moved = slot != selected;
+        if (moved) {
+            ItemStack potion = inventory.getItem(slot);
+            ItemStack previous = inventory.getItem(selected);
+            inventory.setItem(selected, potion);
+            inventory.setItem(slot, previous.isEmpty() ? ItemStack.EMPTY : previous);
+            inventory.setSelectedSlot(selected);
+        }
+        ItemStack held = this.player.getMainHandItem();
+        if (held.isEmpty() || !held.is(Items.SPLASH_POTION)) {
+            this.undoPotionSwap(selected, slot, moved);
+            return false;
+        }
+        String name = held.getHoverName().getString();
+        // 投掷物按出手那一瞬间的朝向飞：打对手就瞄人，给自己上 buff 就低头砸脚。
+        if (atOwner) {
+            this.aimAt(this.owner);
+            this.player.setYRot(this.aimYaw);
+            this.player.setXRot(this.aimPitch);
+            this.player.setYHeadRot(this.aimYaw);
+        } else {
+            this.player.setXRot(85.0F);
+        }
+        boolean thrown;
+        try {
+            // 和真客户端一样走 ServerPlayerGameMode#useItem：生成投掷物、扣掉物品、
+            // 触发 PlayerLaunchProjectileEvent、遵守物品冷却，全在这一条路径里。
+            this.player.gameMode.useItem(this.player, (ServerLevel) this.player.level(),
+                    held, InteractionHand.MAIN_HAND);
+            thrown = true;
+        } catch (Throwable t) {
+            thrown = false;
+            if (FakeConnection.debugMessages) {
+                Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                        + " pvp 扔药水失败: " + t);
+            }
+        }
+        // 视角还回去：下一次 look() 会重新对准主人。
+        this.player.setYRot(this.aimYaw);
+        this.player.setXRot(this.aimPitch);
+        this.player.setYHeadRot(this.aimYaw);
+        this.undoPotionSwap(selected, slot, moved);
+        if (thrown && FakeConnection.debugMessages) {
+            Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                    + " pvp 扔药水 " + (atOwner ? "给主人" : "给自己")
+                    + " 药水=" + name
+                    + " 距离=" + String.format(Locale.ROOT, "%.2f", this.distance)
+                    + " 血量=" + String.format(Locale.ROOT, "%.1f", this.player.getHealth()));
+        }
+        return thrown;
+    }
+
+    /** 把临时换到主手的药水换回原槽位（药水可能已经被消耗掉，此时原槽位留空）。 */
+    private void undoPotionSwap(int selected, int slot, boolean moved) {
+        if (!moved) {
+            return;
+        }
+        var inventory = this.player.getInventory();
+        ItemStack potion = inventory.getItem(selected);
+        ItemStack original = inventory.getItem(slot);
+        inventory.setItem(selected, original.isEmpty() ? ItemStack.EMPTY : original);
+        inventory.setItem(slot, potion.isEmpty() ? ItemStack.EMPTY : potion);
+        inventory.setSelectedSlot(selected);
+    }
+
+    // -------------------------------------------------------------------- totem
+
+    /**
+     * 把不死图腾换到副手（0.13.3）。
+     *
+     * <p>原版的死亡保护只检查两只手（{@code LivingEntity#checkTotemDeathProtection} 遍历
+     * {@code InteractionHand.values()}），背包里的图腾不会触发。假人不会开背包，所以这里替它
+     * 把图腾挪到副手：
+     * <ul>
+     *   <li>副手已经是图腾：不动；</li>
+     *   <li>副手是盾牌：不动——盾和副手图腾抢同一个格子，有盾的流派优先保盾；</li>
+     *   <li>手上 / 背包里有图腾：整组换进副手，原来的副手物品换回那个槽位，不凭空丢东西。</li>
+     * </ul>
+     */
+    private void tickTotem() {
+        if (this.totemCheckTicks > 0) {
+            this.totemCheckTicks--;
+            return;
+        }
+        this.totemCheckTicks = TOTEM_CHECK_INTERVAL;
+        if (this.player.isDeadOrDying() || this.player.isUsingItem()) {
+            // 换手会打断正在喝的东西 / 拉开的弓 / 举起的盾。
+            return;
+        }
+        var inventory = this.player.getInventory();
+        ItemStack offhand = inventory.getItem(OFFHAND_SLOT);
+        if (!offhand.isEmpty() && offhand.is(Items.TOTEM_OF_UNDYING)) {
+            return;
+        }
+        if (!offhand.isEmpty() && offhand.has(DataComponents.BLOCKS_ATTACKS)) {
+            return;
+        }
+        int slot = this.findItemSlot(Items.TOTEM_OF_UNDYING);
+        if (slot < 0 || slot == OFFHAND_SLOT || (slot >= 36 && slot <= 39)) {
+            return;
+        }
+        ItemStack totem = inventory.getItem(slot).copy();
+        inventory.setItem(OFFHAND_SLOT, totem);
+        inventory.setItem(slot, offhand.isEmpty() ? ItemStack.EMPTY : offhand.copy());
+        // 副手里的东西变了，盾牌可能在手上而不是副手了。
+        this.shieldHand = findShield(this.player);
+        if (FakeConnection.debugMessages) {
+            Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                    + " pvp 图腾换到副手（来自槽位 " + slot + "）");
         }
     }
 
@@ -2364,6 +2782,32 @@ public final class PvpMode {
         } catch (Throwable ignored) {
             // Another region owns the owner right now: keep the last known distance.
         }
+        this.updateFarAway();
+    }
+
+    /**
+     * Counts how long the owner has been "away for good": far enough that a bow is worth drawing,
+     * in sight, and not coming towards the fake.
+     *
+     * <p>0.13.3: 这个计数器就是"追人还是打远程"的唯一依据。以前每次 sense 都只看当前距离，
+     * 主人退到 10 格喘口气，假人就收刀拉弓；几秒后主人再贴回来，假人才开始追——看起来就像
+     * 该追的时候不追。现在要连续 {@link #RANGED_PATIENCE_TICKS} 都满足条件才算数。
+     *
+     * <p>Runs every tick (from {@link #trackPosition()}), so the timer is in real ticks and not in
+     * {@code reactionTicks} units — a grade-1 bot should not need four seconds just because it
+     * reacts slowly.
+     */
+    private void updateFarAway() {
+        if (!this.engaged || this.owner == null
+                || this.distance < RANGED_ENGAGE_DISTANCE
+                || this.closingSpeed > RANGED_CLOSING_TOLERANCE
+                || !this.hasSight()) {
+            this.farAwayTicks = 0;
+            return;
+        }
+        if (this.farAwayTicks < RANGED_PATIENCE_TICKS) {
+            this.farAwayTicks++;
+        }
     }
 
     private void sense() {
@@ -2377,6 +2821,7 @@ public final class PvpMode {
         // otherwise survive the break and keep the bow in the bag forever.
         this.lastDistance = Double.MAX_VALUE;
         this.closingSpeed = 0.0D;
+        this.farAwayTicks = 0;
         try {
             org.bukkit.entity.Player bukkit = Bukkit.getPlayer(this.ownerId);
             if (bukkit == null || !bukkit.isOnline()) {
@@ -2407,6 +2852,9 @@ public final class PvpMode {
             this.ownerCharged = handle.getAttackStrengthScale(0.5F) >= 0.9F;
             this.ownerAimingAtMe = this.looksAtMe(handle);
             this.ownerBlocking = handle.isBlocking();
+            // Restarts the "he keeps his distance" clock this pass; the ticks in between are
+            // counted by trackPosition().
+            this.updateFarAway();
             // Re-detect every pass: gear can be moved between the hands (an inherited loadout, a
             // food item swapped into the hotbar) and a stale shield slot would block air.
             this.shieldHand = findShield(this.player);
@@ -2518,7 +2966,7 @@ public final class PvpMode {
      * delay, so reacting to the hit itself would always be one or two ticks late.
      */
     private boolean shouldBlock() {
-        if (this.shieldHand == null || this.eating || this.weapon.ranged() || this.spearCharging) {
+        if (this.shieldHand == null || this.consuming || this.weapon.ranged() || this.spearCharging) {
             // A bow/crossbow/trident draw, a raised spear and a shield share the same "using item"
             // state, so only one of them can be up at a time.
             return false;
@@ -2862,14 +3310,16 @@ public final class PvpMode {
                 + " " + target
                 + " 武器=" + this.weapon
                 + " 接近=" + String.format(Locale.ROOT, "%.2f", this.closingSpeed)
+                + " 远离=" + this.farAwayTicks + "/" + RANGED_PATIENCE_TICKS
                 + " 远程封锁=" + this.rangedLockout
                 + " 受击=" + this.hurtRecently
                 + " 血量=" + String.format(Locale.ROOT, "%.1f", this.player.getHealth())
-                + " 进食=" + (this.eating ? this.eatingName : "否")
+                + " 进食=" + (this.consuming ? this.consumingName : "否")
+                + " 副手=" + describeOffhand()
                 + " 举矛=" + (this.spearCharging ? Integer.toString(this.spearChargeTicks) : "否")
                 + " air=" + (this.aerial ? (this.gliding ? "glide" : "avoid") : "no")
                 + " mace=" + this.maceJumpTicks
-                + " eat=" + (this.eating ? "yes" : "no")
+                + " eat=" + (this.consuming ? "yes" : "no")
                 + " 格挡=" + this.blocking
                 + " 盾破=" + this.shieldBroken()
                 + " 躲闪=" + (this.dodgeTicks > 0)
@@ -2877,5 +3327,15 @@ public final class PvpMode {
                 + " 暴击=" + (this.critPending || this.critJumpNow) + "/" + this.crits
                 + " 已攻击=" + this.attacks
                 + " 已射=" + this.shots);
+    }
+
+    /** 副手拿着什么，只用于 debug 行（图腾有没有换上去一眼能看出来）。 */
+    private String describeOffhand() {
+        try {
+            ItemStack offhand = this.player.getInventory().getItem(OFFHAND_SLOT);
+            return offhand.isEmpty() ? "空" : offhand.getHoverName().getString();
+        } catch (Throwable t) {
+            return "?";
+        }
     }
 }
