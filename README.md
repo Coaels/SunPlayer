@@ -157,6 +157,21 @@ NPC 不会移动、不会受伤、不占玩家位。参数在创建后无法修�
 
 机器人默认**追人**。只有你连续 3 秒都待在 9 格以外、而且没往它那边冲，它才会把弓拿出来；你一压进 9 格，它立刻收弓换近战贴上来。
 
+### 它会读你的招
+
+3-4 级的机器人会盯着你的挥手动作：
+
+- 你每挥出一刀，武器都要从零重新蓄力——那十几 tick 它不会陪你一起愣，会直接压上来补刀
+- 你还在受击无敌帧里（闪红的时候），它不会白交一刀，等你闪完再砍（低等级没这个纪律）
+- 你刚交完刀的那一下它不闪避，因为那是它该打的时候
+- 命中的那一 tick 它会按疾跑，吃原版「疾跑撞击」的额外击退，把你推出去；头顶有方块跳不起来的
+  时候它不去浪费一次起跳暴击，改用疾跑撞击
+
+### 走位
+
+贴身之后它会绕着你转，而不是直线怼脸；转向时会往你准星的反方向绕，让你一直得回头追。你没在看
+它的时候它会走直线追上来。
+
 ---
 
 ## 挂机限时
@@ -397,6 +412,19 @@ The flag is saved with the bot, so it still refuses the elytra after a restart.
 ### Chase or shoot
 
 A bot **chases** by default. It only takes a bow out after you have stayed more than 9 blocks away for 3 seconds without closing in, and puts the bow away the moment you get inside 9 blocks.
+
+### It reads your swings
+
+Bots on level 3-4 watch your swing animation:
+
+- every swing restarts your weapon charge from zero, and it will not stand there waiting — it steps in and punishes that window
+- while you are still in the damage-immunity frames (flashing red) it holds the swing instead of wasting it (lower levels do not bother)
+- right after you swing it does not dodge, because that is when it should be attacking
+- on the hitting tick it holds sprint, which gives vanilla's extra sprint-attack knockback and pushes you out; under a low ceiling, where it cannot jump for a critical, it uses a sprint hit instead
+
+### Footwork
+
+Once it is inside reach it circles you instead of walking into you, and it picks the side away from your crosshair so you keep having to turn. When you are not looking at it, it just runs straight in.
 
 ---
 

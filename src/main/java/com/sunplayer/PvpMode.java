@@ -45,6 +45,11 @@ import java.util.UUID;
  * in the offhand, throws splash potions at its own feet for buffs and at the owner for debuffs, and
  * only takes a bow out after the owner has kept their distance for a while.
  *
+ * <p>0.14.0 借了成熟练习假人（PracticeBotPlus 那一类）的几个"看起来像高手"的点，但全部落在
+ * 真玩家身上而不是假伤害上：读主人的挥砍动作抢他武器重新蓄力的空窗、命中的那一 tick 按疾跑拿
+ * 原版的 +0.5 击退（疾跑撞击）、贴身时绕着对手转而不是直线怼脸，并且不在对手的受击无敌帧里
+ * 白交刀。这些东西都只是"按下同样几个键"，伤害仍然全部由原版结算。
+ *
  * <p>Everything runs from {@link FakePlayer#tick()} — {@link #beforeTick()} before the vanilla tick
  * (so the movement code sees the input) and {@link #afterTick()} after it (so the attack is measured
  * from the position the fake actually ended up at). No task, no cross-thread state.
@@ -160,6 +165,35 @@ public final class PvpMode {
     private static final int HURT_LOCKOUT_TICKS = 40;
 
     /**
+     * 读招（0.14.0）：主人挥出这一刀之后，武器要从零重新蓄力，这段时间就是抢刀的空窗。
+     *
+     * <p>以前假人只盯着"距离够不够、自己蓄满没有"，对主人的节奏一无所知——主人挥空一刀
+     * 站着挨打，假人也跟着等满自己的蓄力。现在看到主人起手就在这段 tick 内压上去补刀。
+     * 14 tick ≈ 一把剑从 0 蓄到满需要的时间，正好是他下一刀真正有威胁之前。
+     */
+    private static final int PUNISH_WINDOW_TICKS = 14;
+    /** 主人起手后这么多 tick 内不闪避：现在是抢刀的时候，不是躲的时候。 */
+    private static final int SWING_DODGE_LOCKOUT_TICKS = 6;
+
+    /**
+     * 绕圈走位的方向保持时长：基数 + 抖动，再叠加这个难度的反应时间。
+     *
+     * <p>方向换得太勤（原来的 8-17 tick）看起来像原地抖；真人是一个方向绕一两秒，等对手
+     * 跟枪跟不上再换边。
+     */
+    private static final int STRAFE_HOLD_BASE_TICKS = 10;
+    private static final int STRAFE_HOLD_JITTER_TICKS = 9;
+
+    /** 疾跑撞击：原版要求蓄力 > 0.9 才给额外击退（{@code Player#attack} 的 flag1）。 */
+    private static final float SPRINT_HIT_MIN_CHARGE = 0.9F;
+    /** 没有别的理由时，高手也会偶尔用疾跑撞击把对手推开（连击/打断节奏）。 */
+    private static final float SPRINT_HIT_CHANCE = 0.35F;
+    /** {@link #ownerSwingAge} 的"不知道 / 没在挥"。 */
+    private static final int NO_SWING = 99;
+    /** 主人连续这么多 tick 都在受击无敌帧里，就不再等（多半是有别人在打他）。 */
+    private static final int MAX_INVULNERABLE_WAITS = 12;
+
+    /**
      * 长矛是 1.21.11 的“动能武器”：右键举矛冲刺，靠 {@code KineticWeapon} 的射线造成伤害。
      * 矛的攻击距离是 2.0-4.5 格（{@code AttackRange}），太近反而戳不到，所以冲锋窗口取 1.9-5.5 格。
      */
@@ -227,28 +261,37 @@ public final class PvpMode {
      *
      * <p>{@code kite} 是"打一下就退"的拉扯：砍完刀趁冷却往后退，等蓄力快满再贴回来。
      * {@code critJump} 是起跳后趁下落出手打暴击（原版暴击要求不疾跑、且在下落）。
+     *
+     * <p>{@code punishWindow}（0.14.0）：会看主人的挥砍动作，在他武器还没重新蓄满的空窗里
+     * 抢刀、并且不在受击无敌帧里白交刀。{@code sprintHit}：命中那一刻按疾跑，拿原版的 +0.5
+     * 击退把对手推出去（连击/打断），只有高段位会用。
      */
     private record Grade(int reactionTicks, int attackDelay, int attackDelayJitter,
                          float aimError, float missChance, float minCharge, float reachMargin,
                          float dodgeChance, float blockChance, int swingRecovery,
                          boolean sprint, boolean strafe, boolean jumpDodge, boolean kite,
-                         boolean critJump, int maceCooldown) {
+                         boolean critJump, int maceCooldown,
+                         boolean punishWindow, boolean sprintHit) {
     }
 
     private static final Grade[] GRADES = {
             null,
             // 1 新手 ≈ 一个月：反应 0.8 s，出手前愣 0.4-0.7 s，一半挥空、蓄力不满，砍完还发呆 4 tick。
             new Grade(16, 8, 6, 18.0F, 0.50F, 0.55F, 0.50F, 0.02F, 0.05F, 4,
-                    false, false, false, false, false, 200),
+                    false, false, false, false, false, 200,
+                    false, false),
             // 2 入门 ≈ 五个月：有基本节奏和准头，会追会跑，但还不会拉扯和跳劈。
             new Grade(12, 4, 5, 11.0F, 0.35F, 0.62F, 0.35F, 0.08F, 0.15F, 2,
-                    true, false, false, false, false, 140),
-            // 3 资深 ≈ 几年：准头、走位、举盾、跳劈、拉扯都有，但还是会被套路。
+                    true, false, false, false, false, 140,
+                    false, false),
+            // 3 资深 ≈ 几年：准头、走位、举盾、跳劈、拉扯都有，还会读招抢刀。
             new Grade(6, 2, 2, 3.5F, 0.15F, 0.80F, 0.20F, 0.55F, 0.75F, 1,
-                    true, true, true, true, true, 90),
+                    true, true, true, true, true, 90,
+                    true, true),
             // 4 极限：几乎外挂，只保留人的反应（0.15 s）和一点手滑。
             new Grade(3, 1, 1, 0.8F, 0.05F, 0.90F, 0.08F, 0.90F, 0.97F, 1,
-                    true, true, true, true, true, 45),
+                    true, true, true, true, true, 45,
+                    true, true),
     };
 
     /**
@@ -283,6 +326,8 @@ public final class PvpMode {
         private final boolean kite;
         private final boolean critJump;
         private final int maceCooldown;
+        private final boolean punishWindow;
+        private final boolean sprintHit;
 
         Difficulty(int number, String label) {
             Grade g = GRADES[number];
@@ -305,6 +350,8 @@ public final class PvpMode {
             this.kite = g.kite();
             this.critJump = g.critJump();
             this.maceCooldown = g.maceCooldown();
+            this.punishWindow = g.punishWindow();
+            this.sprintHit = g.sprintHit();
         }
 
         public int number() {
@@ -323,6 +370,16 @@ public final class PvpMode {
         /** 难度越高，风弹 + 重锤连招用得越勤（冷却越短）。 */
         public int maceComboCooldownTicks() {
             return this.maceCooldown;
+        }
+
+        /** 会不会读主人的挥砍节奏、在空窗里抢刀（3-4 档）。 */
+        boolean readsOpponent() {
+            return this.punishWindow;
+        }
+
+        /** 命中时会不会按疾跑拿额外击退（3-4 档）。 */
+        boolean sprintHit() {
+            return this.sprintHit;
         }
 
         /** {@code "2 入门"} — what the command prints and what the log keeps. */
@@ -502,6 +559,22 @@ public final class PvpMode {
     private int totemCheckTicks;
     /** Ticks before another potion may be thrown (the drinking path has its own cooldown). */
     private int potionCooldown;
+    /**
+     * 主人这一刀挥出去之后过了多少 tick（0 = 这个 tick 刚起手，{@link #NO_SWING} = 没在挥或多
+     * 长时间没挥）。每 tick 用 {@code LivingEntity#swinging} 的上升沿更新，就是真人看得见的那
+     * 个"抬手的动作"——{@link #PUNISH_WINDOW_TICKS} 之内是他的武器重新蓄力的空窗。
+     */
+    private int ownerSwingAge = NO_SWING;
+    /** 上一 tick 主人是否在挥，用来取上升沿。 */
+    private boolean ownerSwingingLast;
+    /** 主人还在受击无敌帧里：这一刀打上去会被原版吞掉。 */
+    private boolean ownerInvulnerable;
+    /** 连续因为无敌帧而没出手的 tick 数，见 {@link #MAX_INVULNERABLE_WAITS}。 */
+    private int invulnerableWaits;
+    /** 疾跑撞击命中次数，只用于 debug 行。 */
+    private long sprintHits;
+    /** 读招抢刀的出手次数，只用于 debug 行。 */
+    private long punishes;
     /** The loadout the fake inherited at the start of the mode, re-applied if it dies and respawns. */
     private final ItemStack[] loadout;
     /** Whether the first tick copies the owner's gear (only when the mode is opened, not on respawn). */
@@ -651,6 +724,10 @@ public final class PvpMode {
             this.kiteTicks = 0;
             this.critJumpNow = false;
             this.critPending = false;
+            this.ownerSwingAge = NO_SWING;
+            this.ownerSwingingLast = false;
+            this.ownerInvulnerable = false;
+            this.invulnerableWaits = 0;
             this.cancelRanged();
             return;
         }
@@ -746,6 +823,11 @@ public final class PvpMode {
         if (this.player.getAttackStrengthScale(0.5F) < this.swingChargeTarget) {
             return;
         }
+        if (this.difficulty.sprintHit() && this.ceilingBlocksJump()) {
+            // 头顶被挡：跳起来也拿不到下落暴击，白白浪费两个 tick。这一刀留给 {@link #afterTick()}
+            // 里的疾跑撞击。
+            return;
+        }
         this.critPending = true;
         this.critWait = 14;
         this.critJumpNow = true;
@@ -787,6 +869,22 @@ public final class PvpMode {
             return;
         }
         this.positionGap = 0;
+        // 读招（0.14.0）：主人这一刀刚挥出去，他的武器要从零重新蓄力——这是唯一一个"该我打、
+        // 不该我躲"的窗口。以前假人对这段节奏一无所知，永远按自己的蓄力节奏砍，主人挥空一刀
+        // 之后还能站着回气。
+        boolean punishWindow = this.difficulty.readsOpponent()
+                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS;
+        if (!punishWindow && !this.critPending && this.ownerInvulnerable
+                && ++this.invulnerableWaits <= MAX_INVULNERABLE_WAITS) {
+            // 主人还在受击无敌帧里（{@code invulnerableTime > 10} 时原版会把这一刀整个吞掉）。
+            // 高手不会白交一刀：等他闪完再砍。低段位没这个纪律，照砍不误。
+            // 万一别人（另一只假人、小怪）一直在他身上打，无敌帧就一直是满的——那也不能永远
+            // 不砍，等够 {@link #MAX_INVULNERABLE_WAITS} tick 就照砍。
+            return;
+        }
+        if (!this.ownerInvulnerable) {
+            this.invulnerableWaits = 0;
+        }
         if (++this.readyTicks == 1) {
             // Just got the owner in front of us: pick how long this difficulty needs to react.
             this.windup = this.difficulty.attackDelay
@@ -798,8 +896,9 @@ public final class PvpMode {
                         + " 距离=" + String.format(Locale.ROOT, "%.2f", this.liveDistance()));
             }
         }
-        if (this.readyTicks <= this.windup) {
+        if (this.readyTicks <= this.windup && !punishWindow) {
             // "看到"对手了，但手还没抬起来。这就是真人进入攻击范围后不会立刻出手的那零点几秒。
+            // 例外是主人刚挥完刀：高手不会陪着对手一起愣，他压上去补这一刀。
             return;
         }
         if (this.player.getAttackStrengthScale(0.5F) < this.swingChargeTarget) {
@@ -836,6 +935,21 @@ public final class PvpMode {
                 && !this.player.onGround()
                 && this.player.fallDistance > 0.0F
                 && !this.player.isSprinting();
+        // 疾跑撞击（0.14.0）：原版在"疾跑 + 蓄力 > 0.9"出手时额外给 0.5 击退
+        // （{@code Player#attack}: {@code isSprinting() && flag} → {@code flag1} → 击退 +0.5），
+        // 高手拿它把对手推出去、打断对方节奏、接下一套连击。以前假人只在 4.5 格外才开疾跑，
+        // 真正贴身出手时永远是站着砍，所以每一刀都软绵绵的。
+        // 和下落暴击互斥：原版暴击要求不疾跑，两个不能同时要。
+        boolean sprintHit = !whiff
+                && this.difficulty.sprintHit()
+                && this.weapon != Weapon.SPEAR
+                && !this.critPending
+                && this.player.getAttackStrengthScale(0.5F) >= SPRINT_HIT_MIN_CHARGE
+                && (this.ceilingBlocksJump() || this.random.nextFloat() < SPRINT_HIT_CHANCE);
+        if (sprintHit) {
+            this.player.setSprinting(true);
+            this.sprintHits++;
+        }
         if (FakeConnection.debugMessages) {
             Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
                     + " pvp 出手 距离=" + String.format(Locale.ROOT, "%.2f", this.distance)
@@ -852,6 +966,8 @@ public final class PvpMode {
                     + " 空中=" + !this.player.onGround()
                     + " 下落=" + String.format(Locale.ROOT, "%.2f", this.player.fallDistance)
                     + " 疾跑=" + this.player.isSprinting()
+                    + " 撞击=" + sprintHit
+                    + " 抢刀=" + punishWindow
                     + " 暴击=" + fallingCrit);
         }
         if (this.player.getMainHandItem().is(Items.MACE)
@@ -870,6 +986,9 @@ public final class PvpMode {
             }
         } else if (!whiff) {
             this.player.attack(this.owner);
+        }
+        if (punishWindow && this.readyTicks <= this.windup) {
+            this.punishes++;
         }
         // Vanilla resets the attack-strength ticker in ServerGameMode#attack, which is the path a
         // real client's attack packet takes. A fake has no client and we call Player#attack
@@ -920,6 +1039,10 @@ public final class PvpMode {
         this.aerial = false;
         this.gliding = false;
         this.farAwayTicks = 0;
+        this.ownerSwingAge = NO_SWING;
+        this.ownerSwingingLast = false;
+        this.ownerInvulnerable = false;
+        this.invulnerableWaits = 0;
     }
 
     // ------------------------------------------------------------ gear / weapons
@@ -2783,6 +2906,57 @@ public final class PvpMode {
             // Another region owns the owner right now: keep the last known distance.
         }
         this.updateFarAway();
+        this.trackOwnerSwing();
+    }
+
+    /**
+     * 每 tick 读一次主人的"挥砍动作"：{@code LivingEntity#swinging} 的上升沿就是这一刀起手的时刻。
+     *
+     * <p>这是真人打架时唯一看得见、也唯一要读的东西——对手抬手了，接下来十几 tick 他的武器都在
+     * 重新蓄力，那就是我的空窗。不经过 {@code sense()} 的反应延迟，因为这是"看"而不是"反应"，
+     * 和 {@link #trackPosition()} 里刷新的距离同一个道理；真正的决断（压上去、抢刀）仍然由
+     * {@link #afterTick()} 按难度分档去用。
+     *
+     * <p>{@code hurtTime} 顺手一起读：受击无敌帧是"这一刀会被原版吞掉"的信号，见 {@link #afterTick()}。
+     */
+    private void trackOwnerSwing() {
+        if (!this.engaged || this.owner == null) {
+            this.ownerSwingAge = NO_SWING;
+            this.ownerSwingingLast = false;
+            this.ownerInvulnerable = false;
+            return;
+        }
+        boolean swinging;
+        int hurtTime;
+        try {
+            swinging = this.owner.swinging;
+            hurtTime = this.owner.hurtTime;
+        } catch (Throwable t) {
+            return;
+        }
+        if (swinging && !this.ownerSwingingLast) {
+            this.ownerSwingAge = 0;
+        } else if (this.ownerSwingAge < NO_SWING) {
+            this.ownerSwingAge++;
+        }
+        this.ownerSwingingLast = swinging;
+        this.ownerInvulnerable = hurtTime > 0;
+    }
+
+    /**
+     * 头顶是不是被挡着——挡着就跳不起来，也就没有下落暴击。
+     *
+     * <p>原版起跳只能升高约 1.25 格，脑袋（1.8 格）上面再加一整块方块时根本没有下落距离。以前
+     * {@link #prepareCrit()} 在矿洞/室内照样起跳，白等两个 tick 再改回普通攻击；现在这种地方
+     * 直接改成疾跑撞击。
+     */
+    private boolean ceilingBlocksJump() {
+        try {
+            ServerLevel level = (ServerLevel) this.player.level();
+            return !level.getBlockState(this.player.blockPosition().above(2)).isAir();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /**
@@ -2822,6 +2996,9 @@ public final class PvpMode {
         this.lastDistance = Double.MAX_VALUE;
         this.closingSpeed = 0.0D;
         this.farAwayTicks = 0;
+        this.ownerSwingAge = NO_SWING;
+        this.ownerSwingingLast = false;
+        this.ownerInvulnerable = false;
         try {
             org.bukkit.entity.Player bukkit = Bukkit.getPlayer(this.ownerId);
             if (bukkit == null || !bukkit.isOnline()) {
@@ -2855,6 +3032,8 @@ public final class PvpMode {
             // Restarts the "he keeps his distance" clock this pass; the ticks in between are
             // counted by trackPosition().
             this.updateFarAway();
+            // 挥砍动作也是每 tick 的东西：这一趟顺便把上一 tick 到这一趟之间的上升沿捡回来。
+            this.trackOwnerSwing();
             // Re-detect every pass: gear can be moved between the hands (an inherited loadout, a
             // food item swapped into the hotbar) and a stale shield slot would block air.
             this.shieldHand = findShield(this.player);
@@ -2913,6 +3092,10 @@ public final class PvpMode {
         // reacts to a hit, only the higher ones react well.
         if (this.player.hurtTime >= 9) {
             this.startDodge(0.55F + this.difficulty.dodgeChance * 0.45F);
+            return;
+        }
+        if (this.difficulty.readsOpponent() && this.ownerSwingAge <= SWING_DODGE_LOCKOUT_TICKS) {
+            // 他这一刀刚挥出去：现在是我的空窗，压上去补刀比躲有意义（见 afterTick 的抢刀）。
             return;
         }
         if (this.owner == null || !this.ownerCharged || !this.ownerAimingAtMe) {
@@ -3043,6 +3226,49 @@ public final class PvpMode {
 
     // --------------------------------------------------------------- movement
 
+    /**
+     * 挑这次绕圈的方向：优先往对手准星的反方向绕。
+     *
+     * <p>{@code strafeDir = +1} 在 {@link ActionPack#pvpInput} 里是"按 A"（左）。假人的 yaw 一直
+     * 对着主人，所以按左时的世界方向正好是 {@code (dz, -dx)}（{@code dx,dz} = 主人 - 假人），
+     * 也就是绕着主人转一圈的切线。
+     *
+     * <p>主人的视线在这个切线方向上的分量（{@code lead}）说明他的准星已经跟到哪一侧了：跟到左边
+     * 就从右边绕，让他一直得回头追——这就是真人"反向绕圈"的感觉。他正对着假人（{@code lead}
+     * 接近 0）时随便挑一边。
+     */
+    private float chooseStrafeDir() {
+        float dir = this.random.nextBoolean() ? 1.0F : -1.0F;
+        if (this.owner == null || !this.engaged) {
+            return dir;
+        }
+        try {
+            Vec3 toOwner = new Vec3(
+                    this.owner.getX() - this.player.getX(), 0.0D,
+                    this.owner.getZ() - this.player.getZ());
+            double length = toOwner.length();
+            if (length < 1.0E-4D) {
+                return dir;
+            }
+            toOwner = toOwner.scale(1.0D / length);
+            // 按左时的世界方向。
+            Vec3 left = new Vec3(toOwner.z, 0.0D, -toOwner.x);
+            Vec3 view = this.owner.getViewVector(1.0F);
+            Vec3 viewFlat = new Vec3(view.x, 0.0D, view.z);
+            double viewLength = viewFlat.length();
+            if (viewLength < 1.0E-4D) {
+                return dir;
+            }
+            double lead = viewFlat.scale(1.0D / viewLength).dot(left);
+            if (Math.abs(lead) > 0.15D) {
+                return lead > 0.0D ? -1.0F : 1.0F;
+            }
+        } catch (Throwable ignored) {
+            // Cross-region read on Folia: fall back to a random side.
+        }
+        return dir;
+    }
+
     private void move() {
         float forward = 0.0F;
         float strafe = 0.0F;
@@ -3050,8 +3276,11 @@ public final class PvpMode {
         boolean jump = false;
 
         if (--this.strafeTicks <= 0) {
-            this.strafeTicks = 8 + this.random.nextInt(10);
-            this.strafeDir = -this.strafeDir;
+            // 绕圈走位（0.14.0）：方向保持一段（难度越高越稳），到点再挑边。以前是固定 8-17 tick
+            // 随机翻转，看起来像原地抖腿，不像在对手身边绕圈。
+            this.strafeTicks = STRAFE_HOLD_BASE_TICKS + this.random.nextInt(STRAFE_HOLD_JITTER_TICKS)
+                    + this.difficulty.reactionTicks;
+            this.strafeDir = this.chooseStrafeDir();
         }
 
         if (this.unstuckTicks > 0) {
@@ -3110,6 +3339,9 @@ public final class PvpMode {
             return;
         }
 
+        boolean punishWindow = this.difficulty.readsOpponent()
+                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS;
+
         if (this.dodgeTicks > 0) {
             this.dodgeTicks--;
             strafe = this.dodgeStrafe;
@@ -3124,11 +3356,21 @@ public final class PvpMode {
             // so every second swing turned into a walk-back and the "cheat-like" grades ended up
             // clicking slower than the beginner.
             this.kiteTicks--;
-            if (this.distance < 2.55D && this.canWalk(-1.0D)) {
-                forward = -1.0F;
-            }
-            if (this.difficulty.strafe && this.distance < 6.0D) {
-                strafe = this.strafeDir * 0.5F;
+            if (punishWindow) {
+                // 他刚交完刀，武器还在从零蓄力：这时候退开是把空窗还给他。压上去补刀。
+                if (this.distance > 1.1D) {
+                    forward = 1.0F;
+                }
+                if (this.difficulty.strafe && this.distance < 6.0D) {
+                    strafe = this.strafeDir * 0.7F;
+                }
+            } else {
+                if (this.distance < 2.55D && this.canWalk(-1.0D)) {
+                    forward = -1.0F;
+                }
+                if (this.difficulty.strafe && this.distance < 6.0D) {
+                    strafe = this.strafeDir * 0.5F;
+                }
             }
         } else {
             if (this.weapon == Weapon.SPEAR) {
@@ -3150,7 +3392,20 @@ public final class PvpMode {
                 }
             }
             if (this.difficulty.strafe && this.distance < 6.0D) {
-                strafe = this.strafeDir * 0.45F;
+                boolean inBand = this.distance <= this.attackReach() - this.difficulty.reachMargin + 0.1D;
+                if (inBand) {
+                    // 已经在自己的射程里了：别再顶着对手往前推，横向拉满绕着他转——这才是真人
+                    // 贴身打架的走位（原来的 0.45 被 1.0 的前进分量吞掉大半，看起来像直线怼脸）。
+                    strafe = this.strafeDir;
+                    forward = Math.min(forward, 0.45F);
+                } else {
+                    strafe = this.strafeDir * 0.5F;
+                }
+                if (!this.ownerAimingAtMe) {
+                    // 他没在看我：绕圈没意义，走直线追上去。
+                    strafe *= 0.25F;
+                    forward = 1.0F;
+                }
             }
         }
 
@@ -3324,6 +3579,10 @@ public final class PvpMode {
                 + " 盾破=" + this.shieldBroken()
                 + " 躲闪=" + (this.dodgeTicks > 0)
                 + " 拉扯=" + (this.kiteTicks > 0)
+                + " 读招=" + (this.ownerSwingAge >= NO_SWING ? "-" : Integer.toString(this.ownerSwingAge))
+                + " 抢刀=" + this.punishes
+                + " 撞击=" + this.sprintHits
+                + " 无敌帧=" + this.ownerInvulnerable
                 + " 暴击=" + (this.critPending || this.critJumpNow) + "/" + this.crits
                 + " 已攻击=" + this.attacks
                 + " 已射=" + this.shots);

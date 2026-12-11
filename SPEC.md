@@ -2617,3 +2617,89 @@ pvp = difficulty | (noElytra ? PVP_NO_ELYTRA : 0)   // PVP_NO_ELYTRA = 0x100
 - 副手同时要盾又要图腾时选盾（原版这两样抢同一个槽，不能都要）
 - 自定义混合药水（同时带增益和减益）一律不用，避免替玩家做错误决定
 - 空手 / 主手只有图腾的极端背包会让假人有一 tick 空手，下一 tick 会自动重新挑武器
+
+## 49. 参考 PracticeBotPlus 的假人逻辑：读招抢刀、疾跑撞击、绕圈走位（0.14.0）
+
+### 49.1 需求
+- 用户在 `sunplayer/` 里放了两个第三方 pvp 假人插件（`PracticeBotPlus-2.1.0.jar` 与
+  `PracticeBotPlus-2.1.0 (folia).jar`，逐个 entry 比对过，内容完全相同，只是文件名带了 folia）
+- 参考里面假人的战斗逻辑，结合 SunPlayer 自己的特色（吃东西、鞘翅、长矛、重锤、图腾、药水），
+  继续优化 pvpbot
+
+### 49.2 那个插件是什么，为什么不能照搬
+反编译之后（vineflower，产物看完即删）：
+
+- 它的「假人」是一头 **僵尸**（`PracticeBot#getEntity()` 返回 `Zombie`），不是真玩家
+- 「暴击」是假的：`BotCombatListener#onBotAttack` 在事件里把伤害 `× 1.5`，和原版暴击条件无关
+- 「举盾」是假的：`ShieldHandler` 在 `EntityDamageByEntityEvent` 里自己算减伤
+- 「疾跑」是假的：直接改 `Attribute.GENERIC_MOVEMENT_SPEED`（0.23 → 0.26）
+- 走位是 `setVelocity` 硬推，没有输入、没有惯量
+- `plugin.yml` 里 `folia-supported: false`
+
+SunPlayer 的假人是真的 `ServerPlayer`，伤害、击退、暴击、盾牌全部走原版。所以这里只借**战术**
+（什么时候压、什么时候绕、什么时候按疾跑），伤害一律交给原版结算。
+
+### 49.3 借来的四件事
+
+| PracticeBotPlus 的做法 | SunPlayer 的做法 | 为什么不一样 |
+|---|---|---|
+| `PlayerAnimationEvent` 检测玩家挥砍 → 举盾 / 反打 | 每 tick 读 `LivingEntity#swinging` 的上升沿，得到「主人刚起手」，见 49.4 | 不用事件：假人在自己的 region 线程里读一个 boolean 就够了 |
+| `ComboBehavior`：疾跑 → 出手 → 1 tick 后停疾跑 | 命中的那一 tick 按疾跑，拿原版 `Player#attack` 里 `isSprinting() && charge > 0.9` 的击退 +0.5，见 49.5 | 用原版机制，不自己算击退 |
+| `StrafeBehavior`：半径 3 格绕圈，方向每 ~20 tick 翻转 | 射程内横向拉满、前进收一半；方向保持时长按难度递增；优先选「主人准星的反方向」，见 49.6 | 输入是相对自己 yaw 的，切线方向天然就是绕圈 |
+| `DodgeBehavior`：血量 ≤ 30% 才闪避 | 反过来：**他刚交完刀时不闪避**，那是抢刀窗口 | 低血喝药 / 逃跑逻辑本来就有，不缺闪避 |
+
+### 49.4 读招：抢主人武器重新蓄力的空窗
+`PvpMode#trackOwnerSwing()`，每 tick 在 `trackPosition()` 里跑（和距离刷新同一个节奏，不吃
+`reactionTicks` 的反应延迟——这是「看见」不是「反应」）：
+
+- `owner.swinging` 从 `false` 变 `true`（`LivingEntity#swing` 会置真 `swinging`，持续
+  `getCurrentSwingDuration()` ≈ 6 tick）→ `ownerSwingAge = 0`，之后每 tick +1，到 99 记作「没在挥」
+- 顺手读 `owner.hurtTime > 0` → `ownerInvulnerable`（受击无敌帧）
+
+用途（只有 3-4 档，`Grade#punishWindow`）：
+
+| 场景 | 行为 |
+|---|---|
+| `ownerSwingAge ≤ 14`（他武器还在从零蓄力） | 跳过「进范围后先愣 `windup` tick」的起手延迟，压上去抢刀 |
+| `ownerInvulnerable` 且不在暴击流程里 | 这一刀不打（原版 `invulnerableTime > 10` 会把伤害整个吞掉），等他闪完 |
+| 连续 12 tick 都在无敌帧 | 放弃等待照砍（多半是别人一直在打他，不能永远等） |
+| 拉扯（kite）中但主人刚起手 | 不退，改成一刀补上去 |
+
+### 49.5 疾跑撞击
+`afterTick()` 出手前：3-4 档、近战武器、会命中、不在下落暴击流程里、蓄力 ≥ 0.9，而且
+「头顶被挡（跳不起来）」或「35% 概率主动选择」，就在 `Player#attack` 之前 `setSprinting(true)`。
+
+- 原版命中时 `isSprinting() && scale > 0.9` → 额外 0.5 击退 + `PLAYER_ATTACK_KNOCKBACK` 音效
+- 原版这次攻击之后 `Player#causeExtraKnockback` 自己会停掉疾跑（W-tap 的由来），下一 tick
+  `move()` 按正常规则重新决定疾跑，不需要手动清理
+- 和下落暴击互斥（原版暴击要求 `!isSprinting()`）；`prepareCrit()` 现在先查
+  `ceilingBlocksJump()`，跳不起来就不浪费两个 tick 起跳，直接留给疾跑撞击
+
+### 49.6 绕圈走位
+`move()` 两处改动：
+
+- 方向切换从「每 8-17 tick 随机翻转」改成 `10 + rand(9) + reactionTicks`（难度越高越稳），
+  由 `chooseStrafeDir()` 决定：
+  - 假人的 yaw 一直对着主人，所以「按左」的世界方向正好是 `(dz, -dx)`（`dx,dz` = 主人 − 假人），
+    也就是绕主人转的切线（`Entity#getInputVector` 的 `(x cos − z sin, z cos + x sin)` 推出来的）
+  - 主人视线在这个切线上的分量 `lead` 就是「他的准星已经跟到哪一侧」：跟到左边就从右边绕
+    （`|lead| > 0.15` → 往反侧），让他一直得回头追
+- 已经进射程（`distance ≤ reach + 0.1`）时：横向 `strafe = ±1`，前进压到 `0.45`——以前是
+  前进 1.0 + 横向 0.45，归一化之后横向只剩三分之一，看起来是直线怼脸
+- 主人没在看假人（`!ownerAimingAtMe`）时横向 × 0.25、前进拉满：绕圈没意义，直接追上去
+
+### 49.7 参数
+| 常量 | 值 | 含义 |
+|---|---|---|
+| `PUNISH_WINDOW_TICKS` | 14 tick | 主人起手之后抢刀的空窗（≈ 一把剑从 0 蓄满） |
+| `SWING_DODGE_LOCKOUT_TICKS` | 6 tick | 主人起手后不闪避的时间 |
+| `MAX_INVULNERABLE_WAITS` | 12 tick | 连等无敌帧的上限 |
+| `SPRINT_HIT_MIN_CHARGE` | 0.9 | 原版疾跑击退的蓄力门槛 |
+| `SPRINT_HIT_CHANCE` | 0.35 | 没有别的理由时主动选疾跑撞击的概率 |
+| `STRAFE_HOLD_BASE_TICKS` / `STRAFE_HOLD_JITTER_TICKS` | 10 / 9 tick | 绕圈方向的基础保持时长与抖动 |
+
+### 49.8 已知限制
+- 整套逻辑仍然是「按同样的键」，不读客户端数据：主人真能在 14 tick 内二次出手（连点，或者换
+  了更快的武器）时，假人照样会被打
+- 「读招」靠 `swinging` 的上升沿，主人极端连点（间隔 < 3 tick）时原版会拒绝重新起手，
+  上升沿会漏一次——只影响抢刀，不影响正常攻击
