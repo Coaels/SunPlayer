@@ -2654,7 +2654,12 @@ SunPlayer 的假人是真的 `ServerPlayer`，伤害、击退、暴击、盾牌�
 
 - `owner.swinging` 从 `false` 变 `true`（`LivingEntity#swing` 会置真 `swinging`，持续
   `getCurrentSwingDuration()` ≈ 6 tick）→ `ownerSwingAge = 0`，之后每 tick +1，到 99 记作「没在挥」
+- 同一趟读 `owner.getAttackStrengthScale(0.5F)` → `ownerCharge`（他这一刀还剩多少蓄力）
 - 顺手读 `owner.hurtTime > 0` → `ownerInvulnerable`（受击无敌帧）
+
+**为什么还要 `ownerCharge`**：真人互砍时对手每 12-13 tick 就挥一刀，「起手后 14 tick」几乎覆盖
+整场战斗，只按时间算等于把「进范围先愣一下」的起手延迟完全关掉。真正能抢的空窗是他**武器还空
+着**的那几 tick，所以 `punishWindow()` 要求 `ownerSwingAge ≤ 14` **且** `ownerCharge < 0.5`。
 
 用途（只有 3-4 档，`Grade#punishWindow`）：
 
@@ -2692,6 +2697,7 @@ SunPlayer 的假人是真的 `ServerPlayer`，伤害、击退、暴击、盾牌�
 | 常量 | 值 | 含义 |
 |---|---|---|
 | `PUNISH_WINDOW_TICKS` | 14 tick | 主人起手之后抢刀的空窗（≈ 一把剑从 0 蓄满） |
+| `PUNISH_CHARGE_MAX` | 0.5 | 还要他这一刀蓄力低于这个比例才算真空窗 |
 | `SWING_DODGE_LOCKOUT_TICKS` | 6 tick | 主人起手后不闪避的时间 |
 | `MAX_INVULNERABLE_WAITS` | 12 tick | 连等无敌帧的上限 |
 | `SPRINT_HIT_MIN_CHARGE` | 0.9 | 原版疾跑击退的蓄力门槛 |

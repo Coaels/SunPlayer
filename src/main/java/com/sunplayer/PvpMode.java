@@ -172,6 +172,8 @@ public final class PvpMode {
      * 14 tick ≈ 一把剑从 0 蓄到满需要的时间，正好是他下一刀真正有威胁之前。
      */
     private static final int PUNISH_WINDOW_TICKS = 14;
+    /** 还要他武器确实还是空的：蓄力低于这个比例才算「刚挥完、还在回气」。 */
+    private static final float PUNISH_CHARGE_MAX = 0.5F;
     /** 主人起手后这么多 tick 内不闪避：现在是抢刀的时候，不是躲的时候。 */
     private static final int SWING_DODGE_LOCKOUT_TICKS = 6;
 
@@ -567,6 +569,14 @@ public final class PvpMode {
     private int ownerSwingAge = NO_SWING;
     /** 上一 tick 主人是否在挥，用来取上升沿。 */
     private boolean ownerSwingingLast;
+    /**
+     * 主人当前这一刀的蓄力比例（每 tick 实时读，不吃 {@code reactionTicks}）。
+     *
+     * <p>只看"他刚起手"是不够的：真人互砍时对手大概每 12-13 tick 就挥一刀，起手后 14 tick 的窗口
+     * 几乎覆盖整场战斗，那样就把"进范围先愣一下"的起手延迟整个关掉了。真正能抢的空窗是他**武器
+     * 还很空**的那几 tick，所以还要叠加 {@code ownerCharge} 的门槛。
+     */
+    private float ownerCharge = 1.0F;
     /** 主人还在受击无敌帧里：这一刀打上去会被原版吞掉。 */
     private boolean ownerInvulnerable;
     /** 连续因为无敌帧而没出手的 tick 数，见 {@link #MAX_INVULNERABLE_WAITS}。 */
@@ -872,8 +882,7 @@ public final class PvpMode {
         // 读招（0.14.0）：主人这一刀刚挥出去，他的武器要从零重新蓄力——这是唯一一个"该我打、
         // 不该我躲"的窗口。以前假人对这段节奏一无所知，永远按自己的蓄力节奏砍，主人挥空一刀
         // 之后还能站着回气。
-        boolean punishWindow = this.difficulty.readsOpponent()
-                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS;
+        boolean punishWindow = this.punishWindow();
         if (!punishWindow && !this.critPending && this.ownerInvulnerable
                 && ++this.invulnerableWaits <= MAX_INVULNERABLE_WAITS) {
             // 主人还在受击无敌帧里（{@code invulnerableTime > 10} 时原版会把这一刀整个吞掉）。
@@ -2928,9 +2937,11 @@ public final class PvpMode {
         }
         boolean swinging;
         int hurtTime;
+        float charge;
         try {
             swinging = this.owner.swinging;
             hurtTime = this.owner.hurtTime;
+            charge = this.owner.getAttackStrengthScale(0.5F);
         } catch (Throwable t) {
             return;
         }
@@ -2941,6 +2952,14 @@ public final class PvpMode {
         }
         this.ownerSwingingLast = swinging;
         this.ownerInvulnerable = hurtTime > 0;
+        this.ownerCharge = charge;
+    }
+
+    /** 主人这一刀刚挥完、武器还空着：这是我能抢刀的空窗（见 {@link #PUNISH_WINDOW_TICKS}）。 */
+    private boolean punishWindow() {
+        return this.difficulty.readsOpponent()
+                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS
+                && this.ownerCharge < PUNISH_CHARGE_MAX;
     }
 
     /**
@@ -3339,8 +3358,7 @@ public final class PvpMode {
             return;
         }
 
-        boolean punishWindow = this.difficulty.readsOpponent()
-                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS;
+        boolean punishWindow = this.punishWindow();
 
         if (this.dodgeTicks > 0) {
             this.dodgeTicks--;
