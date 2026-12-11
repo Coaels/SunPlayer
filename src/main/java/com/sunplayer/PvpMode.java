@@ -186,6 +186,17 @@ public final class PvpMode {
     private static final int STRAFE_HOLD_BASE_TICKS = 10;
     private static final int STRAFE_HOLD_JITTER_TICKS = 9;
 
+    /**
+     * 绕圈走位（0.14.0）：射程内按住一个半径绕圈，而不是一路顶进对手的碰撞箱。
+     *
+     * <p>第一次实测（0.14.0 未发布前的自测）就抓到了这个 bug：在射程内只把前进压到 0.45 是不够的，
+     * 假人仍然会一点点往里挤，最后整场都贴在 1.1 格（自己的击退、暴击角度全被挤没了）。真人是
+     * 「维持一个半径」——太近往外退、太远往里贴、刚好时纯横向。
+     */
+    private static final double STRAFE_CIRCLE_RADIUS = 0.85D;
+    /** 半径的容差：离目标半径这么近就只横向不再前后动。 */
+    private static final double STRAFE_CIRCLE_TOLERANCE = 0.35D;
+
     /** 疾跑撞击：原版要求蓄力 > 0.9 才给额外击退（{@code Player#attack} 的 flag1）。 */
     private static final float SPRINT_HIT_MIN_CHARGE = 0.9F;
     /** 没有别的理由时，高手也会偶尔用疾跑撞击把对手推开（连击/打断节奏）。 */
@@ -3123,6 +3134,12 @@ public final class PvpMode {
         if (this.distance > 4.5D) {
             return;
         }
+        if (this.distance > this.attackReach()) {
+            // 自己的攻击距离之外：他也打不到我，闪避纯属白费时间（还会一直往外飘）。
+            // Folia 实测里出现过这种情况——主人武器一直是满蓄力（攻击包没生效），假人在 4.5 格
+            // 处一路闪避，45 秒一次都没出手。正确的选择是贴进去，而不是在两人都够不到的距离上跳舞。
+            return;
+        }
         if (this.random.nextFloat() < this.difficulty.dodgeChance * 0.5F) {
             this.startDodge(this.difficulty.dodgeChance);
         }
@@ -3412,17 +3429,27 @@ public final class PvpMode {
             if (this.difficulty.strafe && this.distance < 6.0D) {
                 boolean inBand = this.distance <= this.attackReach() - this.difficulty.reachMargin + 0.1D;
                 if (inBand) {
-                    // 已经在自己的射程里了：别再顶着对手往前推，横向拉满绕着他转——这才是真人
-                    // 贴身打架的走位（原来的 0.45 被 1.0 的前进分量吞掉大半，看起来像直线怼脸）。
+                    // 已进射程：横向拉满绕着他转，前后只做半径修正（见 STRAFE_CIRCLE_RADIUS）。
                     strafe = this.strafeDir;
-                    forward = Math.min(forward, 0.45F);
+                    double circle = this.attackReach() * STRAFE_CIRCLE_RADIUS;
+                    if (this.distance < circle - STRAFE_CIRCLE_TOLERANCE) {
+                        forward = this.canWalk(-1.0D) ? -0.45F : 0.0F;
+                    } else if (this.distance > circle + STRAFE_CIRCLE_TOLERANCE) {
+                        forward = 0.7F;
+                    } else {
+                        forward = 0.0F;
+                    }
                 } else {
                     strafe = this.strafeDir * 0.5F;
                 }
                 if (!this.ownerAimingAtMe) {
-                    // 他没在看我：绕圈没意义，走直线追上去。
+                    // 他没在看我：绕圈没意义，走直线追上去。但**已经进射程就不要再推**，否则假人
+                    // 会一路顶进对手的碰撞箱里（0.14.0 实测：对手站着不动时贴到 0.7 格，整个人糊在
+                    // 脸上，正好把自己的击退和暴击角度都搞没了）。
                     strafe *= 0.25F;
-                    forward = 1.0F;
+                    if (!inBand) {
+                        forward = 1.0F;
+                    }
                 }
             }
         }

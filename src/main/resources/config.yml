@@ -66,6 +66,17 @@ pvp:
   # 关掉则机器人留在原地等主人回来。
   quit-with-owner: true
 
+# 假人身上的记分板 tag（scoreboard tag）。
+# 打上之后可以直接用选择器筛出所有假人，例如：
+#   /kill @e[tag=isfakeplayer]
+#   /execute as @e[tag=isfakeplayer] run say 我是假人
+#   /tp @a[tag=isfakeplayer] ~ ~10 ~
+# 改完执行 /sunplayer reload 就对在线假人生效，不需要重启（重启后新上线的假人也会自动带上）。
+# tag 不能为空、不能含空格、不能以 ! 开头（选择器不接受），配错时会自动禁用并写一行警告。
+fake-player-tag:
+  enabled: true
+  tag: "isfakeplayer"
+
 # 假人被踢后的自动复活。
 # 有些插件直接断开连接、不派发可拦截的事件（或把 compat.prevent-plugin-kicks 关掉了），
 # 假人就会被踢下线。开启这项后，只要存档里还有它，它会在几秒后自己回到原来的位置。

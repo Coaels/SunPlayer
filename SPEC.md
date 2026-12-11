@@ -2689,9 +2689,11 @@ SunPlayer 的假人是真的 `ServerPlayer`，伤害、击退、暴击、盾牌�
     也就是绕主人转的切线（`Entity#getInputVector` 的 `(x cos − z sin, z cos + x sin)` 推出来的）
   - 主人视线在这个切线上的分量 `lead` 就是「他的准星已经跟到哪一侧」：跟到左边就从右边绕
     （`|lead| > 0.15` → 往反侧），让他一直得回头追
-- 已经进射程（`distance ≤ reach + 0.1`）时：横向 `strafe = ±1`，前进压到 `0.45`——以前是
-  前进 1.0 + 横向 0.45，归一化之后横向只剩三分之一，看起来是直线怼脸
-- 主人没在看假人（`!ownerAimingAtMe`）时横向 × 0.25、前进拉满：绕圈没意义，直接追上去
+- 已经进射程（`distance ≤ reach + 0.1`）时：横向 `strafe = ±1`，前后只做**半径修正**
+  （`STRAFE_CIRCLE_RADIUS = 0.85`，见 50.3）——半径外贴进来、半径内退出去、刚好时纯横向。
+  最早的版本是把前进压到 0.45，实测会被慢慢挤进对手的碰撞箱，已改掉。
+- 主人没在看假人（`!ownerAimingAtMe`）时横向 × 0.25；但**只在还没进射程时**才把前进拉满，
+  进了射程就不再往里推（否则会一路顶进对手的碰撞箱）
 
 ### 49.7 参数
 | 常量 | 值 | 含义 |
@@ -2709,3 +2711,66 @@ SunPlayer 的假人是真的 `ServerPlayer`，伤害、击退、暴击、盾牌�
   了更快的武器）时，假人照样会被打
 - 「读招」靠 `swinging` 的上升沿，主人极端连点（间隔 < 3 tick）时原版会拒绝重新起手，
   上升沿会漏一次——只影响抢刀，不影响正常攻击
+
+## 50. 假人 tag + 实机自测修的两个 bug（0.15.0）
+
+### 50.1 需求
+- 假人默认带一个 `isfakeplayer` 的 scoreboard tag，可以自定义开关和 tag 内容
+
+### 50.2 配置
+
+```yaml
+fake-player-tag:
+  enabled: true
+  tag: "isfakeplayer"
+```
+
+用途就是选择器：
+
+```
+/kill @e[tag=isfakeplayer]
+/execute as @e[tag=isfakeplayer] run say 我是假人
+/tp @a[tag=isfakeplayer] ~ ~10 ~
+```
+
+- 打了 tag 之后 `@e[tag=...]` / `@a[tag=...]` 都能筛出来（假人是真 `ServerPlayer`，所以两种选择器都行）
+- `/sunplayer reload` 立即对在线假人生效：旧 tag 一定先摘掉再打新的（改内容时不会同时挂两个），
+  `enabled: false` 则把 tag 摘掉
+- 不写进存档：每次上线（含重启后恢复）按当前配置重新打一次，所以改完配置不需要清 `fake-players.yml`
+- `tag` 为空、含空白字符、以 `!` 开头时整体禁用并写一行警告（选择器用不了这种 tag，
+  与其让管理员配出一个「看起来有 tag 但筛不出来」的状态，不如直接关掉）
+- 老服务器升级：`ConfigMerger` 会自动把这两项补进现有 `config.yml`（含注释），原有值不变
+
+实现（`FakePlayerManager`）：`refreshTagConfig()` 读配置 + 应用到在线假人；`applyTag(fake)` 在
+`createHere()` 注册完之后调用（生成、`/sunplayer revive`、重启恢复、自动复活都走这里）；
+`Npc` 的 Mannequin 另有自己的 `sunplayer_npc` tag，不受这一项影响。
+
+### 50.3 实机自测发现并修掉的两个 bug
+在 `testservers/paper-1.21.11`（Paper 1.21.11，端口 25599）+ 无头客户端（`testservers/bot`）
+上用 `/pvpbot 4` 打了若干轮，发现：
+
+1. **贴脸**：0.14.0 的「射程内把前进压到 0.45」不够，假人还是会被慢慢挤进对手的碰撞箱，
+   实测距离从 2.66 一路掉到 0.45-0.7，自己的击退和暴击角度全被挤没了。
+   → 改成 49.6 的「维持半径」：`STRAFE_CIRCLE_RADIUS = 0.85`，半径外贴进来、半径内退出去、
+   刚好只横向。修完之后实测距离稳定在 2.79-2.91。
+2. **在两人都够不到的距离上跳舞**：`decideDodge()` 只要对手满蓄力且面向自己就开始闪避。
+   当对手的蓄力一直不掉（例如服务端没处理攻击包）时，假人在 4.2-4.5 格一路闪避，45 秒没出手一次。
+   → 加了「只有在自己攻击距离内才闪避」的条件（`distance > attackReach()` 直接不躲）。
+
+### 50.4 实测结果（Paper 1.21.11）
+- 难度 4、连着打 45 秒：出手 78 次，`撞击=true` 25 次，距离稳定 2.79-2.91，无异常
+- 更早一轮（移速/贴脸 bug 还在时）连点攻速下：`抢刀=true` 44/55 次（这个功能依赖主人真的
+  在挥刀，无头客户端只能通过 `use_entity` 攻击来触发，服务端在 2.9 格外会拒掉）
+- Folia 1.21.11：同样跑了一轮，区域线程上没有任何异常（`瞄我=true` 13 次、`躲闪=true`，
+  跨区域读 `swinging` / `hurtTime` / `attackStrengthScale` 都正常）
+- 0.14.0 的其它链路（吃东西、鞘翅、图腾、药水）本轮没动，未回归
+
+### 50.5 测试环境备注
+- Folia 测试服的 LuckPerms / AuthMe 因为数据文件只读（`The database is read only`,
+  `Login timeout exceeded`）会把真人踢掉，验证时临时禁用了这两个插件，跑完已恢复
+- 无头客户端的 `position_look` / `look` 包不会被这个服务端采纳（`/data get` 读 `Rotation`
+  一直是 `[0,0]`），所以「假人是否看到主人在看我」只能靠 Folia 那轮间接验证
+
+## 51. 已知限制（0.15.0 之后）
+- 假人 tag 只给假人加，NPC（Mannequin）用的是自己的 `sunplayer_npc`
+- 一个假人只带一个 tag（改内容就是换掉旧的，不支持同时挂多个）

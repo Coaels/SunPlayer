@@ -172,6 +172,26 @@ NPC 不会移动、不会受伤、不占玩家位。参数在创建后无法修�
 贴身之后它会绕着你转，而不是直线怼脸；转向时会往你准星的反方向绕，让你一直得回头追。你没在看
 它的时候它会走直线追上来。
 
+### 假人的 tag
+
+每个假人默认带一个 `isfakeplayer` 的记分板 tag，方便用选择器一把抓住它们：
+
+```
+/kill @e[tag=isfakeplayer]
+/execute as @e[tag=isfakeplayer] run say 我是假人
+```
+
+在 `config.yml` 里改：
+
+```yaml
+fake-player-tag:
+  enabled: true
+  tag: "isfakeplayer"
+```
+
+`/sunplayer reload` 立即生效（在线假人身上的旧 tag 会先摘掉）；关掉或配了个用不了的 tag
+（空、带空格、以 `!` 开头）会自动禁用。NPC 用的是另一个 `sunplayer_npc` tag，不受影响。
+
 ---
 
 ## 挂机限时
@@ -425,6 +445,25 @@ Bots on level 3-4 watch your swing animation:
 ### Footwork
 
 Once it is inside reach it circles you instead of walking into you, and it picks the side away from your crosshair so you keep having to turn. When you are not looking at it, it just runs straight in.
+
+### Fake player tag
+
+Every fake player carries an `isfakeplayer` scoreboard tag out of the box, so selectors can grab all of them:
+
+```
+/kill @e[tag=isfakeplayer]
+/execute as @e[tag=isfakeplayer] run say I am a fake
+```
+
+Change it in `config.yml`:
+
+```yaml
+fake-player-tag:
+  enabled: true
+  tag: "isfakeplayer"
+```
+
+`/sunplayer reload` applies it immediately (the old tag is removed from online fakes first). Turning it off, or configuring a tag a selector cannot use (empty, whitespace, leading `!`), disables it. NPCs keep their own `sunplayer_npc` tag.
 
 ---
 

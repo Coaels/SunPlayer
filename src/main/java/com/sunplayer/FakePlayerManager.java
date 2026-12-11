@@ -116,6 +116,22 @@ public final class FakePlayerManager {
      */
     private volatile String prefix;
 
+    /**
+     * 假人身上的记分板 tag（scoreboard tag），默认 {@code isfakeplayer}。
+     *
+     * <p>用途是让命令方块 / 选择器一眼筛出假人：{@code /kill @e[tag=isfakeplayer]}、
+     * {@code /execute as @e[tag=isfakeplayer] run ...}、{@code /tp @a[tag=isfakeplayer] ...}。
+     * 不写进存档：每次上线（含重启后恢复）重新打一次，所以改配置不需要清存档。
+     *
+     * <p>{@code tag} 为空、含空白或以 {@code !} 开头时整体禁用（选择器用不了这种 tag），
+     * {@code enabled: false} 时也会把线上假人身上原来那个 tag 摘掉。
+     */
+    private volatile boolean tagEnabled;
+    /** 当前生效的 tag 内容；{@code null} 表示不打 tag。 */
+    private volatile String tag;
+    /** 上一次生效的 tag，reload 换内容时用它把旧的摘掉。 */
+    private String previousTag;
+
     public FakePlayerManager(SunPlayerPlugin plugin, FakePlayerStore store) {
         this.plugin = plugin;
         this.store = store;
@@ -123,6 +139,7 @@ public final class FakePlayerManager {
         this.autoRemoveMillis = minutesToMillis(plugin, "auto-remove.minutes", 0);
         this.warnMillis = minutesToMillis(plugin, "auto-remove.warn-minutes", 1);
         this.prefix = readPrefix(plugin);
+        refreshTagConfig();
         migrate(store);
     }
 
@@ -152,7 +169,90 @@ public final class FakePlayerManager {
             this.autoRemoveTicker = null;
             changed = true;
         }
+        refreshTagConfig();
         return changed;
+    }
+
+    /**
+     * 读 {@code fake-player-tag} 并把变化应用到已经在线上的假人。
+     *
+     * <p>为什么 tag 要能热改：管理员通常是在搭命令方块的时候才想起要一个 tag，不想为此重启。
+     * 旧 tag 一定先摘掉，否则改过内容之后假人身上会同时挂着新旧两个，选择器结果对不上。
+     */
+    private void refreshTagConfig() {
+        String previous = this.tag;
+        boolean enabled = this.plugin.getConfig().getBoolean("fake-player-tag.enabled", true);
+        String raw = this.plugin.getConfig().getString("fake-player-tag.tag", DEFAULT_TAG);
+        String wanted = sanitizeTag(raw);
+        if (enabled && wanted == null) {
+            this.plugin.getLogger().warning("fake-player-tag.tag 不能为空、不能含空白、不能以 ! 开头，已关闭假人 tag");
+        }
+        String next = enabled ? wanted : null;
+        this.tagEnabled = next != null;
+        this.tag = next;
+        if (java.util.Objects.equals(previous, next)) {
+            return;
+        }
+        // 内容变了：先把旧的从所有在线假人身上摘掉，再打新的。
+        String old = this.previousTag != null ? this.previousTag : previous;
+        for (FakePlayer fake : this.byName.values()) {
+            try {
+                if (old != null) {
+                    fake.getBukkitEntity().removeScoreboardTag(old);
+                }
+            } catch (Throwable ignored) {
+                // 实体已经没了：下次上线会重新打 tag，不用管。
+            }
+            applyTag(fake);
+        }
+        this.previousTag = next;
+        if (this.plugin.getConfig().getBoolean("debug", false)) {
+            this.plugin.getLogger().info("[debug] 假人 tag " + (next == null ? "已关闭" : "= " + next)
+                    + "（在线假人 " + this.byName.size() + " 个）");
+        }
+    }
+
+    /** 默认 tag 内容，和 {@code config.yml} 里写的一致。 */
+    public static final String DEFAULT_TAG = "isfakeplayer";
+
+    /**
+     * 清洗配置里的 tag：去掉首尾空白，空白内部 / 空串 / {@code !} 开头一律返回 {@code null}。
+     *
+     * <p>选择器 {@code @e[tag=...]} 的参数不能带空格也不能以 {@code !} 开头（那是取反），
+     * 与其让管理员配出一个"看起来有 tag 但筛不出来"的状态，不如直接禁用并写一行警告。
+     */
+    private static String sanitizeTag(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("!")) {
+            return null;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isWhitespace(trimmed.charAt(i)) || Character.isISOControl(trimmed.charAt(i))) {
+                return null;
+            }
+        }
+        return trimmed;
+    }
+
+    /** 给一个假人打上当前配置的 tag（没开就什么都不做）。 */
+    private void applyTag(FakePlayer fake) {
+        String current = this.tag;
+        if (!this.tagEnabled || current == null) {
+            return;
+        }
+        try {
+            org.bukkit.entity.Player bukkit = fake.getBukkitEntity();
+            if (!bukkit.getScoreboardTags().contains(current)) {
+                bukkit.addScoreboardTag(current);
+            }
+        } catch (Throwable t) {
+            // 打 tag 失败绝不能影响假人生成：记一行，继续。
+            this.plugin.getLogger().warning("给假人 " + fake.getGameProfile().name()
+                    + " 打 tag “" + current + "” 失败: " + t);
+        }
     }
 
     /**
@@ -500,6 +600,9 @@ public final class FakePlayerManager {
         // alive in the world while `list`/`kill` do not know it any more.
         this.byName.put(key(name), fake);
         this.persisted.put(key(name), snapshot(fake, gameType == null ? "SURVIVAL" : gameType.name()));
+        // Tag 放在注册之后、其它初始化之前：就算后面的 tab 列表 / 兼容步骤抛异常，
+        // 「能被 @e[tag=...] 筛出来」这件事也必须成立。
+        this.applyTag(fake);
 
         try {
             if (gameType != null) {
