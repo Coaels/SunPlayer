@@ -1,5 +1,5 @@
 name: SunPlayer
-version: '0.15.0'
+version: '0.15.1'
 main: com.sunplayer.SunPlayerPlugin
 api-version: '1.21'
 folia-supported: true

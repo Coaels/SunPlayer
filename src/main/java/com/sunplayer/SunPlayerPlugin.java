@@ -25,6 +25,7 @@ public final class SunPlayerPlugin extends JavaPlugin {
         saveDefaultConfig();
         mergeDefaults(freshInstall);
         FakeConnection.debugMessages = getConfig().getBoolean("debug", false);
+        FakePlayer.moveEvents = getConfig().getBoolean("protection.move-events", true);
 
         // Fake player name filter. NPCs bypass it (see NameFilter's class comment).
         this.nameFilter = new NameFilter(this);
@@ -161,6 +162,7 @@ public final class SunPlayerPlugin extends JavaPlugin {
         mergeDefaults(false);
 
         FakeConnection.debugMessages = getConfig().getBoolean("debug", false);
+        FakePlayer.moveEvents = getConfig().getBoolean("protection.move-events", true);
         this.manager.reloadConfig();
         this.nameFilter.reload();
         this.manager.logAutoRemove();

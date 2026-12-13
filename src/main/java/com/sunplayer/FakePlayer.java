@@ -11,8 +11,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerMoveEvent;
 
 import java.util.UUID;
 
@@ -35,6 +37,40 @@ public class FakePlayer extends ServerPlayer {
      */
     private static final int TELEPORT_GUARD_TICKS = 100;
 
+    /**
+     * Whether the fake reports its own movement through {@link PlayerMoveEvent}.
+     *
+     * <p>Why this exists: a real player is moved by its client. The client sends {@code move_player}
+     * packets and CraftBukkit fires {@link PlayerMoveEvent} from that packet handler
+     * ({@code ServerGamePacketListenerImpl#handleMovePlayer}). A fake player has no client and moves
+     * itself inside {@link #tick()}, so that event was never fired for it at all.
+     *
+     * <p>Every plugin that follows players through that event was therefore blind to fake players:
+     * WorldGuard's {@code entry}/{@code exit} flags (its {@code PlayerMoveListener} rewrites
+     * {@code event.setTo(...)} to push a player back out) could not stop a fake from walking into a
+     * region it is not allowed to enter — and once inside, the fake could then mine there. Claim
+     * plugins, combat-loggers and movement-based anti-cheats were blind in the same way.
+     *
+     * <p>Static because the switch is re-read on {@code /sunplayer reload}. Config:
+     * {@code protection.move-events}.
+     */
+    static volatile boolean moveEvents = true;
+
+    /** Squared distance (m²) below which a movement counts as "did not move" (0.5 mm). */
+    private static final double MOVE_EPSILON = 2.5E-7;
+    /** Rotation change (degrees) below which it counts as jitter rather than a turn. */
+    private static final float ROTATE_EPSILON = 0.05F;
+    /**
+     * Displacement (blocks) that cannot be one tick of movement: anything larger is a teleport.
+     *
+     * <p>Same threshold as {@link #TELEPORT_GUARD_TICKS} (a player walks ~0.6 and falls at most
+     * ~4 blocks per tick, elytra ~2.5). A real player never produces such a move event either:
+     * {@code ServerGamePacketListenerImpl#teleport} moves its stored position, so the next event
+     * starts where the teleport landed. Firing one here would hand protection plugins a phantom
+     * 100-block walk (and get the fake pushed back by WorldGuard's entry check).
+     */
+    private static final double TELEPORT_DISTANCE = 8.0D;
+
     private final SunPlayerPlugin plugin;
     private final FakeConnection fakeConnection;
     private final ActionPack actions;
@@ -47,6 +83,16 @@ public class FakePlayer extends ServerPlayer {
     private int teleportGuardTicks;
     private double lastX;
     private double lastZ;
+    /**
+     * Position and rotation at the end of the previous tick: the "from" of the next
+     * {@link PlayerMoveEvent}. Kept as plain numbers so a tick that does not move allocates nothing.
+     */
+    private double lastMoveX;
+    private double lastMoveY;
+    private double lastMoveZ;
+    private float lastMoveYaw;
+    private float lastMovePitch;
+    private World lastMoveWorld;
     private boolean restoreLogged;
     /**
      * Knockback the server computed for this fake and may still take back before the next tick.
@@ -134,6 +180,12 @@ public class FakePlayer extends ServerPlayer {
         this.bareName = bareName;
         this.lastX = spawnAnchor.getX();
         this.lastZ = spawnAnchor.getZ();
+        this.lastMoveX = spawnAnchor.getX();
+        this.lastMoveY = spawnAnchor.getY();
+        this.lastMoveZ = spawnAnchor.getZ();
+        this.lastMoveYaw = spawnAnchor.getYaw();
+        this.lastMovePitch = spawnAnchor.getPitch();
+        this.lastMoveWorld = spawnAnchor.getWorld();
         this.teleportGuardTicks = TELEPORT_GUARD_TICKS;
         this.lastWorld = spawnAnchor.getWorld();
         this.lastWorldChange = System.currentTimeMillis();
@@ -243,12 +295,94 @@ public class FakePlayer extends ServerPlayer {
         // what stops the keep-alive timeout from kicking fake players), so we have to invoke the
         // physics tick ourselves — otherwise fake players stand still and ignore gravity.
         this.doTick();
+        // After this tick's movement is known and before the actions run, so a fake that was pushed
+        // back out of a protected region also mines/attacks from the corrected position.
+        this.guard("移动事件", this::fireMoveEvent);
         this.guard("动作执行", this.actions::tickActions);
         this.actionsDirty = !this.actions.idle();
         this.guard("确认传送", this::ackPendingTeleport);
         this.guard("世界变化检查", this::checkWorldChange);
         this.guard("安全点记录", this::rememberSafeSpot);
         this.guard("生成点保护", this::checkTeleportGuard);
+        this.rememberMoveOrigin();
+    }
+
+    /**
+     * Fires the {@link PlayerMoveEvent} a real client would have produced for this tick.
+     *
+     * <p>Mirrors {@code ServerGamePacketListenerImpl#handleMovePlayer}: a cancelled event puts the
+     * player back where it came from and drops its momentum, and a plugin that rewrote
+     * {@code event.getTo()} (WorldGuard's way of blocking a region entry) moves the player to that
+     * destination instead.
+     *
+     * <p>Runs on the fake's own region thread, which is where the vanilla handler runs it too.
+     */
+    private void fireMoveEvent() {
+        if (!moveEvents || this.isRemoved() || this.isDeadOrDying()) {
+            return;
+        }
+        org.bukkit.entity.Player bukkit = this.getBukkitEntity();
+        World world = bukkit.getWorld();
+        // A dimension change is a teleport, not a move, and a PlayerMoveEvent cannot cross worlds.
+        if (world == null || world != this.lastMoveWorld) {
+            return;
+        }
+        double dx = this.getX() - this.lastMoveX;
+        double dy = this.getY() - this.lastMoveY;
+        double dz = this.getZ() - this.lastMoveZ;
+        if (dx * dx + dy * dy + dz * dz > TELEPORT_DISTANCE * TELEPORT_DISTANCE) {
+            return;
+        }
+        if (dx * dx + dy * dy + dz * dz < MOVE_EPSILON
+                && Math.abs(this.getYRot() - this.lastMoveYaw) < ROTATE_EPSILON
+                && Math.abs(this.getXRot() - this.lastMovePitch) < ROTATE_EPSILON) {
+            // Standing still (or gravity/collision jitter): a real client does not report that
+            // either, and firing per tick would spam every listener for nothing.
+            return;
+        }
+
+        Location from = new Location(world, this.lastMoveX, this.lastMoveY, this.lastMoveZ,
+                this.lastMoveYaw, this.lastMovePitch);
+        Location to = new Location(world, this.getX(), this.getY(), this.getZ(),
+                this.getYRot(), this.getXRot());
+        PlayerMoveEvent event = new PlayerMoveEvent(bukkit, from, to);
+        Bukkit.getPluginManager().callEvent(event);
+
+        if (event.isCancelled()) {
+            this.applyLocation(from);
+            this.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        Location target = event.getTo();
+        if (target != null && target.getWorld() == world && !samePlace(target, to)) {
+            this.applyLocation(target);
+        }
+    }
+
+    /** Moves the fake to a location without firing a teleport (a move event already ran). */
+    private void applyLocation(Location location) {
+        this.setPos(location.getX(), location.getY(), location.getZ());
+        this.setYRot(location.getYaw());
+        this.setXRot(location.getPitch());
+    }
+
+    private static boolean samePlace(Location a, Location b) {
+        double dx = a.getX() - b.getX();
+        double dy = a.getY() - b.getY();
+        double dz = a.getZ() - b.getZ();
+        return dx * dx + dy * dy + dz * dz < MOVE_EPSILON
+                && Math.abs(a.getYaw() - b.getYaw()) < ROTATE_EPSILON
+                && Math.abs(a.getPitch() - b.getPitch()) < ROTATE_EPSILON;
+    }
+
+    /** Records where the "from" of the next move event is. */
+    private void rememberMoveOrigin() {
+        this.lastMoveX = this.getX();
+        this.lastMoveY = this.getY();
+        this.lastMoveZ = this.getZ();
+        this.lastMoveYaw = this.getYRot();
+        this.lastMovePitch = this.getXRot();
+        this.lastMoveWorld = this.getBukkitEntity().getWorld();
     }
 
     /** When the last non-off-thread tick failure was logged, to keep a broken action from flooding. */

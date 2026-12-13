@@ -194,6 +194,24 @@ fake-player-tag:
 
 ---
 
+## 保护插件（WorldGuard 等）
+
+假人会像真人一样报告移动，所以 WorldGuard 的 `entry` / `exit`（禁止进入区域）、领地类插件、
+移动类反作弊都能正常拦住它：
+
+```yaml
+protection:
+  move-events: true   # 关闭 = 假人不再上报移动，会无视这类保护
+```
+
+之前假人是自己在服务端里走路的，不派发 `PlayerMoveEvent`，于是「禁止进入」的区域拦不住它，
+它还能走进被保护的领地里挖方块。现在每 tick 的位移和转身都会派发该事件：事件被取消就拉回原处
+并清掉速度，事件被改写目标点（WorldGuard 就是这么把人挡在区域外的）就移动到目标点。
+
+方块破坏 / 放置本来就走原生路径（`BlockBreakEvent` / `BlockPlaceEvent` 都会发），一直受保护插件管辖。
+
+---
+
 ## 挂机限时
 
 在 `config.yml` 里限制假人的最长挂机时间：
@@ -238,6 +256,9 @@ compat:
   prevent-plugin-kicks: true   # 防止其他插件误踢假人
   authme-force-login: true     # 安装 AuthMe 时自动免登录
   remove-on-death: true        # 假人被打死后自动删除
+
+protection:
+  move-events: true            # 假人上报 PlayerMoveEvent（WorldGuard 等保护插件靠它拦人）
 ```
 
 改完配置执行 `/sunplayer reload` 即可生效，在线假人不受影响。
@@ -467,6 +488,26 @@ fake-player-tag:
 
 ---
 
+## Protection Plugins (WorldGuard, …)
+
+Fake players now report their movement like a real player, so WorldGuard's `entry` / `exit` flags
+(regions players may not enter), claim plugins and movement-based anti-cheats can stop them:
+
+```yaml
+protection:
+  move-events: true   # false = fake players stop reporting movement and ignore such protections
+```
+
+Before this, a fake player moved itself inside the server without ever firing `PlayerMoveEvent`, so it
+walked straight into "no entry" regions — and then mined inside them. Now every tick's movement and turn
+fires that event: a cancelled event puts the fake back where it came from (and drops its momentum), and a
+plugin that rewrites the destination (how WorldGuard blocks a region entry) moves it there instead.
+
+Block breaking and placing already went through the vanilla path (`BlockBreakEvent` / `BlockPlaceEvent`
+are fired), so those were always subject to protection plugins.
+
+---
+
 ## AFK Time Limit
 
 Cap the maximum AFK time of fake players in `config.yml`:
@@ -511,6 +552,9 @@ compat:
   prevent-plugin-kicks: true   # prevent other plugins from kicking fake players by mistake
   authme-force-login: true     # auto login bypass when AuthMe is installed
   remove-on-death: true        # auto delete fake player when killed
+
+protection:
+  move-events: true            # fake players fire PlayerMoveEvent (WorldGuard et al. rely on it)
 ```
 
 Run `/sunplayer reload` after editing the config; online fake players are unaffected.

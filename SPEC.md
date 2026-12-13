@@ -2774,3 +2774,60 @@ fake-player-tag:
 ## 51. 已知限制（0.15.0 之后）
 - 假人 tag 只给假人加，NPC（Mannequin）用的是自己的 `sunplayer_npc`
 - 一个假人只带一个 tag（改内容就是换掉旧的，不支持同时挂多个）
+
+## 52. 移动类保护看不见假人（0.15.1）
+
+### 52.1 现象
+
+用户报告：一个「禁止进入」的区域（WorldGuard `entry: deny`）真人进不去，假人却直接走进去；
+进去之后还能在里面挖方块，看起来像「保护插件被绕过」。
+
+### 52.2 根因
+
+真实玩家的移动由客户端驱动：客户端发 `move_player` 包 → `ServerGamePacketListenerImpl#handleMovePlayer`
+→ 派发 `PlayerMoveEvent`。WorldGuard 的 `PlayerMoveListener` 正是靠这个事件做 `entry` / `exit` 判定
+（`session.testMoveTo()` 返回非 null 时 `event.setTo(...)`，把人推回上一个合法方块）。
+
+假人没有客户端，它在 `FakePlayer#tick()` 里自己调 `doTick()` 走路，**从来不派发 `PlayerMoveEvent`**。
+于是所有「跟着玩家移动走」的逻辑都看不见假人：WorldGuard 的 `entry` / `exit` 拦不住，领地类插件
+不知道假人在哪，移动类反作弊也一样瞎。挖方块那条路本来就走的是原生 `handleBlockBreakAction`
+（`BlockDamageEvent` / `BlockBreakEvent` 都会发），所以「进了区域之后还能挖」只是前一步的后果。
+
+顺带核对过 WorldGuard 的「假人放行」规则，与本次无关：`fake-player-build-override: true`（默认）会对
+带 `NPC` metadata、或服务端名形如 `[名字]` 的玩家直接放行所有保护。SunPlayer 不设那个 metadata，
+`naming.fake-prefix` 会被过滤成 `[A-Za-z0-9_]`，名字本身也受 `NAME_PATTERN` 限制，两条都不会命中。
+
+### 52.3 修改
+
+- `FakePlayer#tick()` 在 `doTick()` 之后、执行动作之前调用 `fireMoveEvent()`：
+  - `from` = 上一 tick 结尾记下的位置/朝向，`to` = 当前值；位移和转身都小于阈值（0.5 mm / 0.05°）时不发
+    （真人站着不动也不发，避免每 tick 刷事件）
+  - 事件被取消 → 按 CraftBukkit 的做法放回 `from` 并清掉速度
+  - 插件改写了 `to`（WorldGuard 挡人的方式）→ 移动到 `to`
+  - 只在同一个世界内发（换维度是传送，`PlayerMoveEvent` 本身也不允许跨世界）
+  - 一 tick 位移超过 8 格视为传送（`/tp`、`restore-position`、传送门），不发事件只重新锚定：
+    真实玩家的传送同样不产生移动事件（`ServerGamePacketListenerImpl#teleport` 会把上次位置改到
+    落点），否则世界保护会收到一次「走了 100 格的幻影移动」并把假人推回去
+  - 放在动作之前，被推回去的假人才会从「被允许的位置」开始挖 / 攻击
+- 每 tick 结尾调 `rememberMoveOrigin()`，同一 tick 里的转身也会算进下一次事件
+- 配置 `protection.move-events`（默认 true），`/sunplayer reload` 立即生效
+
+### 52.4 验证（Paper 1.21.11）
+
+本地装不了 WorldGuard（外网 TLS 被沙箱挡住），用 `testservers/probe`（`probe.jar`）复刻它的两种机制：
+`PlayerMoveEvent` 里把进入禁区的人 `setTo(from)`（= WG 的 `PlayerMoveListener`）、
+`BlockBreakEvent` 里取消禁区内的破坏（= build deny）。
+
+| 条件 | 结果 |
+|---|---|
+| `protection.move-events: true`，假人从 x=0.5 朝 +x 走进 x≥2 的禁区 | 停在 x≈1.87-1.97，日志 `ENTRY-DENY ... pushed back to 1,0` 反复出现 |
+| 同上，配置改成 `false` + `/sunplayer reload` | 假人一路走到 x≈22.5（= 0.15.0 的老行为，复现了用户报的漏洞） |
+| 再改回 `true` + reload | 又停在 x≈1.87（开关与热重载都生效） |
+| 禁区内放石头后 `mine once` | 方块仍在（`Test passed`），`BUILD-DENY` 一条 |
+| 服务器日志 | 无 `Could not pass event` / SunPlayer 异常 |
+
+### 52.5 测试环境备注
+
+- 测试用假人 `Bot_SkinFake`（CREATIVE，测试服 `debug: true`），禁区 `x 2..6, y -64..-55, z -2..2`
+- `probe.jar` 只装在本地测试服，验证完已从 `plugins/` 移除；源码留在 `testservers/probe/`
+- 测试服内存紧张，启动参数降到 `-Xms256M -Xmx768M -XX:TieredStopAtLevel=1` 才起得来
