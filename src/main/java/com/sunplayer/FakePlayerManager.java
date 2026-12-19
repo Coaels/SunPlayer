@@ -911,14 +911,14 @@ public final class FakePlayerManager {
                                SkinResolver.Skin skin, Owner owner, Runnable onDone) {
         World world = loc.getWorld();
         if (world == null) {
-            reply(sender, "世界不存在，无法生成假人。");
+            Messages.send(sender, "manager-world-missing");
             return;
         }
         this.preloadSpawnArea(world, loc, () -> ServerCompat.runAt(this.plugin, loc, () -> {
             try {
                 FakePlayer fake = createHere(name, loc, gameType, skin, owner, 0L, null);
                 if (fake == null) {
-                    reply(sender, "无法创建假人: " + name);
+                    Messages.send(sender, "manager-create-failed", name);
                 } else {
                     this.requestSave();
                 }
@@ -928,7 +928,7 @@ public final class FakePlayerManager {
             } catch (Throwable t) {
                 this.plugin.getLogger().severe("创建假人 " + name + " 失败: " + t);
                 t.printStackTrace();
-                reply(sender, "创建失败，详见控制台: " + t);
+                Messages.send(sender, "manager-create-error", t);
             }
         }));
     }
@@ -1817,7 +1817,7 @@ public final class FakePlayerManager {
                             try {
                                 Npc npc = createNpcHere(name, loc, skin, options, null);
                                 if (npc == null) {
-                                    reply(sender, "无法创建 NPC: " + name);
+                                    Messages.send(sender, "manager-npc-create-failed", name);
                                 } else {
                                     this.requestSave();
                                     this.plugin.getLogger().info("NPC " + name + " 已生成于 "
@@ -1831,7 +1831,7 @@ public final class FakePlayerManager {
                             } catch (Throwable t) {
                                 this.plugin.getLogger().severe("创建 NPC " + name + " 失败: " + t);
                                 t.printStackTrace();
-                                reply(sender, "创建 NPC 失败，详见控制台: " + t);
+                                Messages.send(sender, "manager-npc-create-error", t);
                             }
                         })));
     }
@@ -2527,12 +2527,6 @@ public final class FakePlayerManager {
     }
 
     // ------------------------------------------------------------------ helpers
-
-    private static void reply(CommandSender sender, String message) {
-        if (sender != null) {
-            sender.sendMessage("[SunPlayer] " + message);
-        }
-    }
 
     public static UUID offlineUuid(String name) {
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));

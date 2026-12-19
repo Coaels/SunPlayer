@@ -37,8 +37,6 @@ import java.util.Locale;
  */
 public final class PvpBotCommand implements CommandExecutor, TabCompleter {
 
-    private static final String PREFIX = "[PVPBot] ";
-
     /** Same node as the rest of the fake-player commands: bots are a normal player feature. */
     private static final String PERM_USE = "sunplayer.use";
 
@@ -65,7 +63,7 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, String[] args) {
         if (!sender.hasPermission(PERM_USE)) {
-            sender.sendMessage(PREFIX + "你没有权限生成 PVP 机器人。");
+            Messages.send(sender, "pvpbot-no-permission");
             return true;
         }
         String first = args.length == 0 ? "" : args[0].trim();
@@ -86,13 +84,13 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
                 continue;
             }
             if (arg.startsWith("--")) {
-                sender.sendMessage(PREFIX + "不认识的参数: " + arg);
-                sender.sendMessage(PREFIX + "用法: /pvpbot [1-4] [" + FLAG_NO_ELYTRA + "] 或 /pvpbot kill");
+                Messages.send(sender, "pvpbot-unknown-option", arg);
+                Messages.send(sender, "pvpbot-usage");
                 return true;
             }
             if (difficultyArg != null) {
-                sender.sendMessage(PREFIX + "难度只能写一个（收到 " + difficultyArg + " 和 " + arg + "）。");
-                sender.sendMessage(PREFIX + "用法: /pvpbot [1-4] [" + FLAG_NO_ELYTRA + "]");
+                Messages.send(sender, "pvpbot-difficulty-twice", difficultyArg, arg);
+                Messages.send(sender, "pvpbot-usage-short");
                 return true;
             }
             difficultyArg = arg;
@@ -102,9 +100,8 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
             difficulty = difficultyArg == null || difficultyArg.isBlank()
                     ? DEFAULT : PvpMode.Difficulty.parse(difficultyArg);
         } catch (IllegalArgumentException e) {
-            sender.sendMessage(PREFIX + e.getMessage());
-            sender.sendMessage(PREFIX + "用法: /pvpbot [1-4] [" + FLAG_NO_ELYTRA + "] 或 /pvpbot kill"
-                    + "（1=新手 2=入门 3=资深 4=极限，不填=1）");
+            Messages.send(sender, "pvpbot-difficulty-invalid");
+            Messages.send(sender, "pvpbot-usage-full");
             return true;
         }
         spawn(sender, difficulty, noElytra);
@@ -118,12 +115,12 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
         FakePlayerManager.Owner owner = FakePlayerManager.ownerOf(sender);
         if (player == null || owner == null) {
             // The bot has to know who to chase; the console has no position and no owner.
-            sender.sendMessage(PREFIX + "只能由玩家执行：机器人要追创建它的人。");
+            Messages.send(sender, "pvpbot-player-only");
             return;
         }
         if (this.manager.count() >= this.manager.maxFakePlayers()) {
-            sender.sendMessage(PREFIX + "假人数量已达上限（" + this.manager.capacityText() + "）。");
-            sender.sendMessage(PREFIX + "上限来自 config.yml 的 max-fake-players，只数假人，NPC 不占用。");
+            Messages.send(sender, "pvpbot-limit-reached", this.manager.capacityText());
+            Messages.send(sender, "pvpbot-limit-hint");
             return;
         }
 
@@ -131,38 +128,35 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
         // pick the same number. The reservation is released inside createPvpBotAsync.
         String name = this.manager.reservePvpBotName();
         if (name == null) {
-            sender.sendMessage(PREFIX + "编号已经排到名字长度上限（" + this.manager.prefix()
-                    + "pvpbot_N 超过 16 个字符），请先 /pvpbot kill 再试。");
+            Messages.send(sender, "pvpbot-name-full", this.manager.prefix());
             return;
         }
         String profile = this.manager.profileName(name);
         if (Bukkit.getPlayerExact(profile) != null) {
             this.manager.releasePvpBotName(name);
-            sender.sendMessage(PREFIX + "已经有同名玩家在线: " + profile);
+            Messages.send(sender, "pvpbot-name-online", profile);
             return;
         }
         int online = Bukkit.getOnlinePlayers().size();
         int slots = Bukkit.getMaxPlayers();
         if (slots > 0 && online >= slots) {
-            sender.sendMessage(PREFIX + "提醒：服务器玩家位已占满（" + online + "/" + slots
-                    + "），机器人同样占位，真玩家将进不来。");
+            Messages.send(sender, "pvpbot-slots-full", online, slots);
         }
 
         Location loc = player.getLocation();
         GameType gameType = FakePlayerManager.gameTypeOf(player);
-        sender.sendMessage(PREFIX + "正在生成 " + name + "（难度 " + difficulty.display()
-                + (noElytra ? "，禁用鞘翅" : "") + "）…");
+        Messages.send(sender, "pvpbot-creating", name, difficulty.display(),
+                noElytra ? Messages.raw("pvpbot-creating-noely") : "");
         this.manager.createPvpBotAsync(sender, name, loc, gameType, difficulty, noElytra, () -> {
             if (!this.manager.isOnlineFake(name)) {
-                sender.sendMessage(PREFIX + "生成失败，详见控制台。");
+                Messages.send(sender, "pvpbot-create-failed");
                 return;
             }
-            sender.sendMessage(PREFIX + "已生成 " + name + "（服务端名 " + profile + "），只追 "
-                    + player.getName() + "；装备复制你当前的背包");
+            Messages.send(sender, "pvpbot-created", name, profile, player.getName());
             if (noElytra) {
-                sender.sendMessage(PREFIX + "  已禁用鞘翅：不会继承、也不会装备鞘翅，你飞在天上时它在地面躲");
+                Messages.send(sender, "pvpbot-noely-note");
             }
-            sender.sendMessage(PREFIX + "  死亡不掉落、不再重生；/pvpbot kill 删除你的所有机器人");
+            Messages.send(sender, "pvpbot-death-note");
         });
     }
 
@@ -172,12 +166,12 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
     private void killOwn(CommandSender sender) {
         FakePlayerManager.Owner owner = FakePlayerManager.ownerOf(sender);
         if (owner == null) {
-            sender.sendMessage(PREFIX + "只有玩家能清理自己的机器人（控制台用 /sunplayer <名字> kill）。");
+            Messages.send(sender, "pvpbot-kill-console");
             return;
         }
         List<String> bots = this.manager.pvpBotsOf(owner);
         if (bots.isEmpty()) {
-            sender.sendMessage(PREFIX + "你没有 PVP 机器人（/pvpbot 可以生成一个）。");
+            Messages.send(sender, "pvpbot-kill-empty");
             return;
         }
         int removed = 0;
@@ -186,9 +180,9 @@ public final class PvpBotCommand implements CommandExecutor, TabCompleter {
                 removed++;
             }
         }
-        sender.sendMessage(PREFIX + "已删除你的 " + removed + " 个 PVP 机器人"
-                + (removed < bots.size() ? "（" + (bots.size() - removed) + " 个本来就不在线）" : "")
-                + "：" + String.join(", ", bots));
+        Messages.send(sender, "pvpbot-kill-result", removed,
+                removed < bots.size() ? Messages.raw("pvpbot-kill-missing", bots.size() - removed) : "",
+                String.join(", ", bots));
     }
 
     /**

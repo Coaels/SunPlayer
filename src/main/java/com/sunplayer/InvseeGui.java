@@ -124,7 +124,7 @@ public final class InvseeGui implements Listener {
         // (a menu, an admin tool) must not get the window either. A bot's gear is a copy of its
         // owner's inventory, so letting it out would duplicate the owner's items.
         if (fake.pvpBot()) {
-            this.tell(viewer, "PVP 机器人的物品是复制品，不能打开物品栏。");
+            this.tell(viewer, "invsee-pvpbot-copy");
             return;
         }
         String bare = this.plugin.manager().bareNameOf(fake);
@@ -141,7 +141,7 @@ public final class InvseeGui implements Listener {
             decoration(gui);
 
             this.onViewer(viewer, () -> this.show(viewer, session));
-        }, () -> this.tell(viewer, "假人 " + bare + " 已经下线，无法打开物品栏。"));
+        }, () -> this.tell(viewer, "invsee-offline", bare));
     }
 
     /** Runs on the viewer's region: drops any window they had and shows the new one. */
@@ -427,8 +427,8 @@ public final class InvseeGui implements Listener {
         }
     }
 
-    private void tell(Player viewer, String message) {
-        this.onViewer(viewer, () -> viewer.sendMessage("[SunPlayer] " + message));
+    private void tell(Player viewer, String key, Object... args) {
+        this.onViewer(viewer, () -> Messages.send(viewer, key, args));
     }
 
     // ---------------------------------------------------------------- helpers

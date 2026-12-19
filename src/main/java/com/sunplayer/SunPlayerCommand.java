@@ -32,8 +32,6 @@ import java.util.logging.Level;
  */
 public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
 
-    private static final String PREFIX = "[SunPlayer] ";
-
     /** Base permission: create, act on, remove and list fake players. Granted to everyone. */
     private static final String PERM_USE = "sunplayer.use";
     /** NPC mode: the {@code --npcmode} flag family. Operators only by default. */
@@ -65,7 +63,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, String[] args) {
         if (!sender.hasPermission(PERM_USE)) {
-            sender.sendMessage(PREFIX + "你没有权限使用假人。");
+            Messages.send(sender, "no-permission");
             return true;
         }
         if (args.length == 0) {
@@ -112,8 +110,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             boolean adminCleanup = sender.hasPermission(PERM_ADMIN)
                     && (sub.equals("kill") || sub.equals("remove"));
             if (!adminCleanup) {
-                sender.sendMessage(PREFIX + name + " 是 /pvpbot 机器人，只能用 /pvpbot 管理"
-                        + "（/pvpbot kill 删除你自己的机器人）。");
+                Messages.send(sender, "pvpbot-only-manage", name);
                 return true;
             }
         }
@@ -140,11 +137,10 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         if (fake == null) {
             // An NPC is a mannequin entity, not a player: it has no action pack at all.
             if (manager.isOnlineNpc(name)) {
-                sender.sendMessage(PREFIX + name + " 是 NPC，不支持动作指令"
-                        + "（NPC 只会按配置的命令响应点击）。");
+                Messages.send(sender, "npc-no-actions", name);
                 return true;
             }
-            sender.sendMessage(PREFIX + "没有这个假人: " + name + "（先用 /sunplayer " + name + " 生成）");
+            Messages.send(sender, "no-such-fake-create", name);
             return true;
         }
         if (sub.equals("invsee")) {
@@ -152,8 +148,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         if (sub.equals("pvpmode") || sub.equals("pvp")) {
-            sender.sendMessage(PREFIX + "PVP 机器人改用 /pvpbot [1-4] 直接生成，"
-                    + "/sunplayer 不再提供 pvpmode。");
+            Messages.send(sender, "pvpmode-removed");
             return true;
         }
         action(sender, fake, args);
@@ -171,16 +166,15 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
      */
     private void revive(CommandSender sender) {
         if (!sender.hasPermission(PERM_ADMIN)) {
-            sender.sendMessage(PREFIX + "恢复假人需要管理员权限（sunplayer.admin）。");
+            Messages.send(sender, "revive-no-permission");
             return;
         }
         int count = this.manager.reviveMissing();
         if (count == 0) {
-            sender.sendMessage(PREFIX + "所有已保存的假人都已经在线，没有需要恢复的。");
+            Messages.send(sender, "revive-none");
             return;
         }
-        sender.sendMessage(PREFIX + "正在恢复 " + count + " 个假人，结果会写到控制台；"
-                + "几秒后用 /sunplayer list 查看。");
+        Messages.send(sender, "revive-started", count);
     }
 
     // ------------------------------------------------------------------ reload
@@ -194,7 +188,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
      */
     private void reload(CommandSender sender) {
         if (!sender.hasPermission(PERM_ADMIN)) {
-            sender.sendMessage(PREFIX + "重载配置需要管理员权限（sunplayer.admin）。");
+            Messages.send(sender, "reload-no-permission");
             return;
         }
         long start = System.currentTimeMillis();
@@ -204,21 +198,20 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         } catch (Throwable t) {
             this.plugin.getLogger().severe("重载配置失败: " + t);
             t.printStackTrace();
-            sender.sendMessage(PREFIX + "重载失败，详见控制台: " + t);
+            Messages.send(sender, "reload-failed", t);
             return;
         }
         long elapsed = System.currentTimeMillis() - start;
-        sender.sendMessage(PREFIX + "配置已重载（" + elapsed + " ms）。");
-        sender.sendMessage(PREFIX + "  假人上限 " + this.manager.maxFakePlayers()
-                + "，挂机自动删除 " + (this.manager.autoRemoveEnabled()
-                ? this.manager.autoRemoveMinutes() + " 分钟"
-                : "未开启")
-                + "，视距 " + this.plugin.getConfig().getInt("view-distance", 2) + " 区块");
+        Messages.send(sender, "reload-done", elapsed);
+        String autoRemove = this.manager.autoRemoveEnabled()
+                ? Messages.raw("auto-remove-minutes", this.manager.autoRemoveMinutes())
+                : Messages.raw("auto-remove-off");
+        Messages.send(sender, "reload-summary", this.manager.maxFakePlayers(), autoRemove,
+                this.plugin.getConfig().getInt("view-distance", 2));
         if (missing > 0) {
-            sender.sendMessage(PREFIX + "  提示：config.yml 里还缺 " + missing
-                    + " 个配置项，已自动补上（原有值不变）");
+            Messages.send(sender, "reload-missing", missing);
         }
-        sender.sendMessage(PREFIX + "  naming.fake-prefix 改动需要重启服务器才生效。");
+        Messages.send(sender, "reload-prefix-hint");
     }
 
     // ------------------------------------------------------------------ create
@@ -237,7 +230,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         if (this.plugin.nameFilter().check(name) != NameFilter.OK) {
             // The matched word is NOT echoed back: repeating a slur in chat is exactly what the
             // player is trying to get, and staff see it in the console log anyway.
-            sender.sendMessage(PREFIX + "这个名字包含敏感词，已拒绝创建，请换一个。");
+            Messages.send(sender, "name-banned");
             this.plugin.getLogger().info("拒绝创建假人 " + name + "（主人 " + sender.getName()
                     + "）：名字命中 blocked-names.yml 的敏感词");
             return false;
@@ -255,8 +248,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
     private boolean checkNameSyntax(CommandSender sender, String name) {
         int max = this.manager.maxBareNameLength();
         if (!FakePlayerManager.NAME_PATTERN.matcher(name).matches() || name.length() > max) {
-            sender.sendMessage(PREFIX + "名字不合法：只能用字母、数字、下划线，长度 1-" + max
-                    + "（服务端会加前缀 " + this.manager.prefix() + "，总长不超过 16）");
+            Messages.send(sender, "name-invalid", max, this.manager.prefix());
             return false;
         }
         return true;
@@ -272,7 +264,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
     private boolean checkNotRealPlayer(CommandSender sender, String name) {
         String profile = this.manager.profileName(name);
         if (Bukkit.getPlayerExact(profile) != null) {
-            sender.sendMessage(PREFIX + "已经有同名玩家在线: " + profile);
+            Messages.send(sender, "name-taken-player", profile);
             return true;
         }
         return false;
@@ -283,28 +275,27 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (manager.isOnlineFake(name)) {
-            sender.sendMessage(PREFIX + "已经存在同名假人: " + name);
+            Messages.send(sender, "fake-exists", name);
             return;
         }
         // A mannequin with this name would be invisible to the player who just created the fake, so
         // refuse the clash. Non-admins are not told what occupies the name.
         if (manager.isNpc(name)) {
             if (manager.isOnlineNpc(name)) {
-                sender.sendMessage(PREFIX + "这个名字是 NPC，先 /sunplayer " + name + " kill 再生成假人。");
+                Messages.send(sender, "name-is-npc", name);
             } else {
-                sender.sendMessage(PREFIX + "这个名字已经被占用了，请换一个。");
+                Messages.send(sender, "name-reserved");
             }
             return;
         }
         if (manager.count() >= manager.maxFakePlayers()) {
-            sender.sendMessage(PREFIX + "假人数量已达上限（" + manager.capacityText() + "）。");
-            sender.sendMessage(PREFIX + "上限来自 config.yml 的 max-fake-players，只数假人，"
-                    + "不数真人和 NPC。");
+            Messages.send(sender, "limit-reached", manager.capacityText());
+            Messages.send(sender, "limit-hint");
             return;
         }
         Player player = resolvePlayer(sender);
         if (player == null) {
-            sender.sendMessage(PREFIX + "控制台无法确定生成位置，请由玩家执行。");
+            Messages.send(sender, "console-no-position");
             return;
         }
 
@@ -314,12 +305,11 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         int online = Bukkit.getOnlinePlayers().size();
         int slots = Bukkit.getMaxPlayers();
         if (slots > 0 && online >= slots) {
-            sender.sendMessage(PREFIX + "提醒：服务器玩家位已占满（" + online + "/" + slots
-                    + "），假人同样占位，真玩家将进不来；可调大 server.properties 的 max-players。");
+            Messages.send(sender, "slots-full", online, slots);
         }
         manager.createAsync(sender, name, loc, FakePlayerManager.gameTypeOf(player), () -> {
             if (manager.isOnlineFake(name)) {
-                sender.sendMessage(PREFIX + "已生成假人 " + name + "（服务端名 " + manager.profileName(name) + "）");
+                Messages.send(sender, "create-success", name, manager.profileName(name));
             }
         });
     }
@@ -327,7 +317,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
     /** {@code /sunplayer <name> --npcmode ...}: a fake player that reacts to clicks. */
     private void createNpc(CommandSender sender, String name, String[] args) {
         if (!sender.hasPermission(PERM_NPC)) {
-            sender.sendMessage(PREFIX + "NPC 模式需要管理员权限，你只能生成普通假人。");
+            Messages.send(sender, "npc-no-permission");
             return;
         }
         // NPCs use the syntax check only: they are OP-only, so the public banned-word list does
@@ -336,20 +326,19 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (manager.get(name) != null || manager.isOnlineNpc(name)) {
-            sender.sendMessage(PREFIX + "已经有了叫 " + name + " 的假人或 NPC，NPC 参数创建后不能修改"
-                    + "（先 /sunplayer " + name + " kill 再重建）。");
+            Messages.send(sender, "npc-exists", name);
             return;
         }
         if (manager.isPersisted(name)) {
-            sender.sendMessage(PREFIX + "名字 " + name + " 还有保存的记录，请先 /sunplayer " + name + " kill 再重建。");
+            Messages.send(sender, "npc-persisted", name);
             return;
         }
         NpcOptions npc;
         try {
             npc = NpcOptions.parse(args, 1);
         } catch (IllegalArgumentException e) {
-            sender.sendMessage(PREFIX + "参数错误: " + e.getMessage());
-            sender.sendMessage(PREFIX + "例子: /sunplayer NPC --npcmode --command tell @s 你好,title @s title \"test\" --look");
+            Messages.send(sender, "param-error", e.getMessage());
+            Messages.send(sender, "npc-example");
             return;
         }
         // NPCs do not count against max-fake-players: they are mannequin entities, take no player
@@ -357,16 +346,18 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         // the other way around).
         Player player = resolvePlayer(sender);
         if (player == null) {
-            sender.sendMessage(PREFIX + "控制台无法确定生成位置，请由玩家执行。");
+            Messages.send(sender, "console-no-position");
             return;
         }
 
         Location loc = player.getLocation();
         manager.createNpcAsync(sender, name, loc, npc, () -> {
             if (manager.isOnlineNpc(name)) {
-                sender.sendMessage(PREFIX + "已生成 NPC " + name + "（命令 " + npc.commands().size() + " 条，"
-                        + (npc.onLeft() && npc.onRight() ? "左/右键" : npc.onLeft() ? "左键" : "右键")
-                        + "触发；冷却 " + npc.effectiveCooldownMillis() + " ms；Mannequin 实体，不占玩家位）");
+                String trigger = npc.onLeft() && npc.onRight()
+                        ? Messages.raw("npc-trigger-both")
+                        : npc.onLeft() ? Messages.raw("npc-trigger-left") : Messages.raw("npc-trigger-right");
+                Messages.send(sender, "npc-create-success", name, npc.commands().size(), trigger,
+                        npc.effectiveCooldownMillis());
             }
         });
     }
@@ -388,17 +379,16 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
     private void invsee(CommandSender sender, FakePlayer fake) {
         Player viewer = resolvePlayer(sender);
         if (viewer == null) {
-            sender.sendMessage(PREFIX + "只有玩家能打开物品栏界面，控制台没有界面。");
+            Messages.send(sender, "invsee-console");
             return;
         }
         String bare = this.manager.bareNameOf(fake);
         if (this.manager.isPvpBot(bare)) {
-            sender.sendMessage(PREFIX + "PVP 机器人身上的物品是从你背包复制出来的副本，不能打开物品栏"
-                    + "（拿出来就等于复制物品）。");
+            Messages.send(sender, "invsee-pvpbot-denied");
             return;
         }
         if (!viewer.hasPermission(PERM_INVSEE)) {
-            sender.sendMessage(PREFIX + "你没有权限查看假人的物品栏（sunplayer.invsee）。");
+            Messages.send(sender, "invsee-no-permission");
             return;
         }
         FakePlayerManager.Owner owner = this.manager.ownerOf(bare);
@@ -406,16 +396,15 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                 || viewer.hasPermission(PERM_ADMIN)
                 || owner.is(viewer);
         if (!allowed) {
-            sender.sendMessage(PREFIX + "只有假人的主人"
-                    + (owner.name() == null ? "" : "（" + owner.name() + "）")
-                    + "或管理员可以打开它的物品栏。");
+            Messages.send(sender, "invsee-not-owner",
+                    owner.name() == null ? "" : Messages.raw("owner-name-suffix", owner.name()));
             return;
         }
         if (fake.isRemoved()) {
-            sender.sendMessage(PREFIX + "假人 " + bare + " 已经下线，无法打开物品栏。");
+            Messages.send(sender, "invsee-offline", bare);
             return;
         }
-        sender.sendMessage(PREFIX + "正在打开 " + bare + " 的物品栏…");
+        Messages.send(sender, "invsee-opening", bare);
         this.plugin.invsee().open(viewer, fake);
     }
 
@@ -425,34 +414,34 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         boolean allowNpc = sender.hasPermission(PERM_NPC);
         // NPCs are decoration placed by admins; a normal player may kill fake players but not them.
         if (!allowNpc && manager.isNpc(name)) {
-            sender.sendMessage(PREFIX + "删除 NPC 需要管理员权限（sunplayer.npc）。");
+            Messages.send(sender, "remove-npc-no-permission");
             return;
         }
         boolean npc = manager.isOnlineNpc(name);
         if (manager.get(name) != null || npc) {
             String kind = npc ? " NPC " : "假人 ";
             manager.remove(name, permanent, null, allowNpc);
-            sender.sendMessage(PREFIX + (permanent ? "已删除" : "已移除") + kind + name
-                    + (permanent ? "" : "（重启后会自动恢复）"));
+            Messages.send(sender, permanent ? "remove-deleted" : "remove-removed",
+                    Messages.raw(npc ? "remove-kind-npc" : "remove-kind-fake"), name);
             return;
         }
         // Not in `list`: it can still be a leftover entity (a removal task that never ran), a
         // mannequin whose tracking was lost, or just a saved entry. Try the entity first, then the
         // store.
         if (manager.remove(name, permanent, null, allowNpc)) {
-            sender.sendMessage(PREFIX + (permanent ? "已删除 " : "已移除 ") + name + "（它之前不在列表里）");
+            Messages.send(sender, permanent ? "remove-deleted-not-listed" : "remove-removed-not-listed", name);
             return;
         }
         if (permanent) {
             if (manager.forgetPersisted(name)) {
-                sender.sendMessage(PREFIX + "已删除 " + name + "（它已经是下线状态）");
+                Messages.send(sender, "remove-deleted-offline", name);
             } else {
-                sender.sendMessage(PREFIX + "没有这个假人: " + name + "（/sunplayer list 可以看全部名字）");
+                Messages.send(sender, "no-such-fake-list", name);
             }
         } else if (manager.isPersisted(name)) {
-            sender.sendMessage(PREFIX + name + " 已经下线了（重启后会自动恢复）");
+            Messages.send(sender, "remove-was-offline", name);
         } else {
-            sender.sendMessage(PREFIX + "没有这个假人: " + name + "（/sunplayer list 可以看全部名字）");
+            Messages.send(sender, "no-such-fake-list", name);
         }
     }
 
@@ -469,13 +458,13 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
      */
     private void skin(CommandSender sender, String name, String skinFrom) {
         if (this.manager.isNpc(name) && !sender.hasPermission(PERM_NPC)) {
-            sender.sendMessage(PREFIX + "修改 NPC 需要管理员权限（sunplayer.npc）。");
+            Messages.send(sender, "skin-npc-no-permission");
             return;
         }
         boolean online = this.manager.isOnline(name);
         boolean saved = this.manager.isPersisted(name);
         if (!online && !saved) {
-            sender.sendMessage(PREFIX + "没有这个假人: " + name);
+            Messages.send(sender, "no-such-fake", name);
             return;
         }
         // Only the owner or an admin may repaint somebody else's fake.
@@ -484,9 +473,8 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                 || sender.hasPermission(PERM_ADMIN)
                 || (sender instanceof Player player && owner.is(player));
         if (!allowed) {
-            sender.sendMessage(PREFIX + "只有假人的主人"
-                    + (owner.name() == null ? "" : "（" + owner.name() + "）")
-                    + "或管理员可以换皮肤。");
+            Messages.send(sender, "skin-not-owner",
+                    owner.name() == null ? "" : Messages.raw("owner-name-suffix", owner.name()));
             return;
         }
         // No argument = back to the fake's own name.
@@ -495,24 +483,22 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             target = name;
         }
         if (!FakePlayerManager.NAME_PATTERN.matcher(target).matches() || target.length() > 16) {
-            sender.sendMessage(PREFIX + "正版玩家名不合法：只能用字母、数字、下划线，长度 1-16。");
+            Messages.send(sender, "skin-invalid-name");
             return;
         }
         String requested = target;
         boolean reset = skinFrom == null || skinFrom.isBlank();
-        sender.sendMessage(PREFIX + "正在查询 " + requested + " 的皮肤…");
+        Messages.send(sender, "skin-querying", requested);
         SkinResolver.lookupDetailed(this.plugin, requested, SkinResolver.ATTEMPTS_INTERACTIVE)
                 .thenAccept(lookup -> {
             if (lookup.status() == SkinResolver.Status.ERROR) {
                 // "Mojang did not answer" is not the same as "no such player"; never claim the latter.
-                sender.sendMessage(PREFIX + "查询 " + requested + " 的皮肤失败（Mojang 接口限流或超时，"
-                        + "不是名字的问题）。稍等几秒再试一次，假人保持原样。");
+                Messages.send(sender, "skin-query-error", requested);
                 return;
             }
             if (lookup.status() != SkinResolver.Status.FOUND || lookup.skin() == null) {
                 // A missing account is not an error worth touching the entity for.
-                sender.sendMessage(PREFIX + "找不到正版玩家 " + requested + " 的皮肤，"
-                        + "假人保持原样（拼写和大小写要完全正确）。");
+                Messages.send(sender, "skin-not-found", requested);
                 return;
             }
             SkinResolver.Skin skin = lookup.skin();
@@ -523,13 +509,12 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                     // may be a console that nobody is watching.
                     this.plugin.getLogger().info("已把 " + name + " 的皮肤换成 " + requested
                             + (reset ? "（恢复默认）" : "") + "（操作者 " + sender.getName() + "）");
-                    sender.sendMessage(PREFIX + "已把 " + name + " 的皮肤换成 "
-                            + requested + " 的" + (reset ? "（恢复默认）" : "") + "。");
+                    Messages.send(sender, "skin-done", name, requested,
+                            reset ? Messages.raw("skin-reset-suffix") : "");
                 }
-                case SAVED_OFFLINE -> sender.sendMessage(PREFIX + name + " 现在不在线，皮肤已记录，"
-                        + "下次上线（或 /sunplayer revive）生效。");
-                case UNSUPPORTED -> sender.sendMessage(PREFIX + "换皮肤失败，详见控制台。");
-                case NOT_FOUND -> sender.sendMessage(PREFIX + "没有这个假人: " + name);
+                case SAVED_OFFLINE -> Messages.send(sender, "skin-saved-offline", name);
+                case UNSUPPORTED -> Messages.send(sender, "skin-failed");
+                case NOT_FOUND -> Messages.send(sender, "no-such-fake", name);
             }
         });
     }
@@ -545,12 +530,11 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
      */
     private void renew(CommandSender sender, String name) {
         if (!this.manager.autoRemoveEnabled()) {
-            sender.sendMessage(PREFIX + "挂机自动删除没有开启（config.yml 里 auto-remove.minutes 为 0），"
-                    + "不需要续时。");
+            Messages.send(sender, "renew-not-enabled-long");
             return;
         }
         if (this.manager.get(name) == null && !this.manager.isPersisted(name)) {
-            sender.sendMessage(PREFIX + "没有这个假人: " + name);
+            Messages.send(sender, "no-such-fake", name);
             return;
         }
         FakePlayerManager.Owner owner = this.manager.ownerOf(name);
@@ -558,17 +542,15 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                 || sender.hasPermission(PERM_ADMIN)
                 || (sender instanceof Player player && owner.is(player));
         if (!allowed) {
-            sender.sendMessage(PREFIX + "只有假人的主人"
-                    + (owner.name() == null ? "" : "（" + owner.name() + "）")
-                    + "或管理员可以续时。");
+            Messages.send(sender, "renew-not-owner",
+                    owner.name() == null ? "" : Messages.raw("owner-name-suffix", owner.name()));
             return;
         }
         switch (this.manager.renew(name)) {
-            case OK -> sender.sendMessage(PREFIX + "已为 " + name + " 续时，剩余 "
-                    + this.manager.remainingText(name) + "。");
-            case NPC -> sender.sendMessage(PREFIX + name + " 是 NPC，NPC 不会自动删除，无需续时。");
-            case DISABLED -> sender.sendMessage(PREFIX + "挂机自动删除没有开启，不需要续时。");
-            case NOT_FOUND -> sender.sendMessage(PREFIX + "没有这个假人: " + name);
+            case OK -> Messages.send(sender, "renew-ok", name, this.manager.remainingText(name));
+            case NPC -> Messages.send(sender, "renew-npc", name);
+            case DISABLED -> Messages.send(sender, "renew-not-enabled");
+            case NOT_FOUND -> Messages.send(sender, "no-such-fake", name);
         }
     }
 
@@ -604,8 +586,7 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         // would duplicate them just like invsee would — so the two transfer commands are refused.
         if ((cmd.equals("drop") || cmd.equals("dropstack"))
                 && this.manager.isPvpBot(this.manager.bareNameOf(fake))) {
-            sender.sendMessage(PREFIX + "PVP 机器人的物品是从你背包复制的，不能丢出来"
-                    + "（捡回来就等于复制物品）。");
+            Messages.send(sender, "pvpbot-drop-denied");
             return;
         }
         try {
@@ -613,12 +594,12 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                 case "use" -> {
                     Timed timed = parseTimed(args, 2);
                     pack.use(timed.mode(), timed.interval());
-                    sender.sendMessage(PREFIX + "use " + describe(timed));
+                    Messages.send(sender, "action-use", describe(timed));
                 }
                 case "attack" -> {
                     Timed timed = parseTimed(args, 2);
                     pack.attack(timed.mode(), timed.interval());
-                    sender.sendMessage(PREFIX + "attack " + describe(timed));
+                    Messages.send(sender, "action-attack", describe(timed));
                 }
                 case "mine" -> {
                     // Mining defaults to continuous: "mine once" would break one block and stop,
@@ -627,101 +608,101 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
                             ? parseTimed(args, 2)
                             : new Timed(ActionPack.Mode.CONTINUOUS, 1, 2);
                     pack.mine(timed.mode(), timed.interval());
-                    sender.sendMessage(PREFIX + "mine " + describe(timed));
+                    Messages.send(sender, "action-mine", describe(timed));
                 }
                 case "swing" -> {
                     Timed timed = parseTimed(args, 2);
                     pack.swing(timed.mode(), timed.interval());
-                    sender.sendMessage(PREFIX + "swing " + describe(timed));
+                    Messages.send(sender, "action-swing", describe(timed));
                 }
                 case "drop" -> dropCommand(sender, fake, args);
                 case "dropstack" -> {
                     if (fake.getMainHandItem().isEmpty()) {
-                        sender.sendMessage(PREFIX + "假人主手没有物品，无法丢弃。");
+                        Messages.send(sender, "action-drop-empty-hand");
                         return;
                     }
                     ItemStack stack = fake.getMainHandItem().copy();
                     fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     fake.drop(stack, false);
-                    sender.sendMessage(PREFIX + "假人丢出了整组物品。");
+                    Messages.send(sender, "action-drop-all");
                 }
                 case "jump" -> {
                     pack.jump();
-                    sender.sendMessage(PREFIX + "假人跳了一下。");
+                    Messages.send(sender, "action-jumped");
                 }
                 case "move" -> {
                     if (args.length < 3) {
-                        sender.sendMessage(PREFIX + "move 需要方向: forward/backward/left/right");
+                        Messages.send(sender, "action-move-needs-direction");
                         return;
                     }
                     pack.move(args[2]);
-                    sender.sendMessage(PREFIX + "假人开始向 " + args[2] + " 移动。");
+                    Messages.send(sender, "action-moving", args[2]);
                 }
                 case "look" -> {
                     if (args.length < 4) {
-                        sender.sendMessage(PREFIX + "look 需要 yaw 和 pitch");
+                        Messages.send(sender, "action-look-needs");
                         return;
                     }
                     pack.look(Float.parseFloat(args[2]), Float.parseFloat(args[3]));
-                    sender.sendMessage(PREFIX + "假人转向 " + args[2] + " " + args[3]);
+                    Messages.send(sender, "action-looked", args[2], args[3]);
                 }
                 case "turn" -> {
                     pack.turn(args.length >= 3 ? args[2] : "back");
-                    sender.sendMessage(PREFIX + "假人转身。");
+                    Messages.send(sender, "action-turned");
                 }
                 case "sneak" -> {
                     pack.sneak(true);
-                    sender.sendMessage(PREFIX + "假人开始潜行。");
+                    Messages.send(sender, "action-sneak-on");
                 }
                 case "unsneak" -> {
                     pack.sneak(false);
-                    sender.sendMessage(PREFIX + "假人停止潜行。");
+                    Messages.send(sender, "action-sneak-off");
                 }
                 case "sprint" -> {
                     pack.sprint(true);
-                    sender.sendMessage(PREFIX + "假人开始疾跑。");
+                    Messages.send(sender, "action-sprint-on");
                 }
                 case "unsprint" -> {
                     pack.sprint(false);
-                    sender.sendMessage(PREFIX + "假人停止疾跑。");
+                    Messages.send(sender, "action-sprint-off");
                 }
                 case "stop" -> {
                     pack.stop();
-                    sender.sendMessage(PREFIX + "假人停止所有动作。");
+                    Messages.send(sender, "action-stop");
                 }
                 case "hotbar" -> {
                     if (args.length < 3) {
-                        sender.sendMessage(PREFIX + "hotbar 需要槽位 0-8");
+                        Messages.send(sender, "action-hotbar-needs");
                         return;
                     }
                     int slot = Integer.parseInt(args[2]);
                     if (slot < 0 || slot > 8) {
-                        sender.sendMessage(PREFIX + "槽位必须在 0-8");
+                        Messages.send(sender, "action-hotbar-range");
                         return;
                     }
                     fake.getInventory().setSelectedSlot(slot);
-                    sender.sendMessage(PREFIX + "假人切换到快捷栏 " + slot);
+                    Messages.send(sender, "action-hotbar", slot);
                 }
                 case "swaphands" -> {
                     ItemStack main = fake.getMainHandItem();
                     ItemStack off = fake.getOffhandItem();
                     fake.setItemInHand(InteractionHand.MAIN_HAND, off);
                     fake.setItemInHand(InteractionHand.OFF_HAND, main);
-                    sender.sendMessage(PREFIX + "假人交换了主副手。");
+                    Messages.send(sender, "action-swaphands");
                 }
                 case "mount" -> mount(sender, fake);
                 case "dismount" -> {
                     if (fake.isPassenger()) {
                         fake.stopRiding();
-                        sender.sendMessage(PREFIX + "假人已下车。");
+                        Messages.send(sender, "action-dismounted");
                     } else {
-                        sender.sendMessage(PREFIX + "假人没有骑乘任何东西。");
+                        Messages.send(sender, "action-not-riding");
                     }
                 }
-                default -> sender.sendMessage(PREFIX + "未知动作: " + cmd);
+                default -> Messages.send(sender, "action-unknown", cmd);
             }
         } catch (IllegalArgumentException e) {
-            sender.sendMessage(PREFIX + "参数错误: " + e.getMessage());
+            Messages.send(sender, "param-error", e.getMessage());
         }
     }
 
@@ -729,11 +710,11 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         Timed timed = parseTimed(args, 2);
         String target = timed.next() < args.length ? args[timed.next()] : "mainhand";
         if (!fake.actions().hasItem(target)) {
-            sender.sendMessage(PREFIX + "假人没有可丢出的物品（目标: " + target + "）。");
+            Messages.send(sender, "drop-empty", target);
             return;
         }
         fake.actions().drop(timed.mode(), timed.interval(), target);
-        sender.sendMessage(PREFIX + "drop " + describe(timed) + " " + target);
+        Messages.send(sender, "action-drop", describe(timed), target);
     }
 
     private void mount(CommandSender sender, FakePlayer fake) {
@@ -757,11 +738,11 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             }
         }
         if (nearest == null) {
-            sender.sendMessage(PREFIX + "附近没有可以骑乘的实体。");
+            Messages.send(sender, "mount-none");
             return;
         }
         fake.startRiding(nearest, true, true);
-        sender.sendMessage(PREFIX + "假人骑上了 " + nearest.getName().getString());
+        Messages.send(sender, "mount-ok", nearest.getName().getString());
     }
 
     private static String describe(Timed timed) {
@@ -785,23 +766,21 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
         int fakes = manager.fakeCount();
         int npcs = npcVisible ? manager.npcCount() : 0;
         if (fakes == 0 && npcs == 0 && offline.isEmpty()) {
-            sender.sendMessage(PREFIX + "当前没有在线假人" + (npcVisible ? "或 NPC" : "") + "。");
+            Messages.send(sender, "list-empty", npcVisible ? Messages.raw("list-empty-npc-suffix") : "");
             return;
         }
         if (fakes > 0 || npcs > 0) {
             // Only fakes are compared against the cap; NPCs are decoration entities that occupy
             // neither a player slot nor a fake player budget, so they are listed after the limit.
-            sender.sendMessage(PREFIX + "列表 (假人 " + fakes + "/" + manager.maxFakePlayers()
-                    + (npcs > 0 ? "，NPC " + npcs + "（不占上限）" : "") + "):");
+            Messages.send(sender, "list-header", fakes, manager.maxFakePlayers(),
+                    npcs > 0 ? Messages.raw("list-npc-suffix", npcs) : "");
         }
         // Fakes are real PlayerList entries, so they occupy a server slot like anybody else. Saying
         // it here explains the other "limit" admins run into: max-players in server.properties.
         int online = Bukkit.getOnlinePlayers().size();
         int slots = Bukkit.getMaxPlayers();
         if (slots > 0 && online >= slots) {
-            sender.sendMessage(Component.text("服务器玩家位已满 " + online + "/" + slots
-                    + "（假人也占位），真玩家将无法进入；可调大 server.properties 的 max-players。")
-                    .color(NamedTextColor.RED));
+            Messages.send(sender, "list-slots-full", online, slots);
         }
         for (FakePlayer fake : manager.all()) {
             Location loc = fake.getBukkitEntity().getLocation();
@@ -834,52 +813,43 @@ public final class SunPlayerCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage(line);
         }
         if (npcVisible && !manager.allNpcs().isEmpty()) {
-            sender.sendMessage(Component.text("NPC 是 Mannequin 实体，不占用玩家位。")
-                    .color(NamedTextColor.DARK_GRAY));
+            Messages.send(sender, "list-npc-note");
         }
         // Saved but not online: exactly what is missing after a failed (or not yet finished) revive.
         if (!offline.isEmpty()) {
-            sender.sendMessage(Component.text("未恢复（有存档但不在线）: " + String.join(", ", offline)
-                    + (sender.hasPermission(PERM_ADMIN) ? "  —— /sunplayer revive 可重试" : ""))
-                    .color(NamedTextColor.RED));
+            Messages.send(sender, "list-offline", String.join(", ", offline),
+                    sender.hasPermission(PERM_ADMIN) ? Messages.raw("list-offline-admin-hint") : "");
         }
     }
 
     private void usage(CommandSender sender) {
-        sender.sendMessage(PREFIX + "用法:");
-        sender.sendMessage(PREFIX + "  /sunplayer <名字>                     生成假人");
-        sender.sendMessage(PREFIX + "  /sunplayer <名字> <carpet 命令...>    执行动作");
-        sender.sendMessage(PREFIX + "  /sunplayer <名字> remove             下线（重启会回来）");
-        sender.sendMessage(PREFIX + "  /sunplayer <名字> kill               彻底删除");
-        sender.sendMessage(PREFIX + "  /sunplayer <名字> skin <正版玩家名>  换皮肤（不填名字=恢复默认）");
-        sender.sendMessage(PREFIX + "  /pvpbot [1-4] [--noely]              生成 PVP 机器人 pvpbot_1/2/3…"
-                + "（只追你，1 新手 2 入门 3 资深 4 极限，不填=1）");
-        sender.sendMessage(PREFIX + "  /pvpbot kill                         删除你的所有 PVP 机器人");
-        sender.sendMessage(PREFIX + "  --noely                              不用鞘翅：不继承主人背包里的鞘翅，"
-                + "你飞在天上时它在地面躲");
-        sender.sendMessage(PREFIX + "  机器人不归 /sunplayer 管：动作 / invsee / kill 都要用 /pvpbot；"
-                + "被击杀后不掉落、不再重生");
+        Messages.send(sender, "usage-header");
+        Messages.send(sender, "usage-create");
+        Messages.send(sender, "usage-action");
+        Messages.send(sender, "usage-remove");
+        Messages.send(sender, "usage-kill");
+        Messages.send(sender, "usage-skin");
+        Messages.send(sender, "usage-pvpbot");
+        Messages.send(sender, "usage-pvpbot-kill");
+        Messages.send(sender, "usage-noely");
+        Messages.send(sender, "usage-pvpbot-note");
         if (sender.hasPermission(PERM_INVSEE)) {
-            sender.sendMessage(PREFIX + "  /sunplayer <名字> invsee             打开物品栏（箱子界面，可改装备）");
+            Messages.send(sender, "usage-invsee");
         }
         if (manager.autoRemoveEnabled()) {
-            sender.sendMessage(PREFIX + "  /sunplayer <名字> renew              重置挂机计时（上限 "
-                    + manager.autoRemoveMinutes() + " 分钟）");
+            Messages.send(sender, "usage-renew", manager.autoRemoveMinutes());
         }
-        sender.sendMessage(PREFIX + "  /sunplayer list                      列表");
+        Messages.send(sender, "usage-list");
         if (sender.hasPermission(PERM_ADMIN)) {
-            sender.sendMessage(PREFIX + "  /sunplayer revive                    重新恢复没上线的假人 / NPC");
-            sender.sendMessage(PREFIX + "  /sunplayer reload                    重载配置（不用重启）");
+            Messages.send(sender, "usage-revive");
+            Messages.send(sender, "usage-reload");
         }
         if (sender.hasPermission(PERM_NPC)) {
-            sender.sendMessage(PREFIX + "  /sunplayer <名字> --npcmode ...        生成 NPC（点击触发命令）");
-            sender.sendMessage(PREFIX + "NPC 参数: --command <命令,命令> --look --look-range <格>"
-                    + " --delay <毫秒>（或 --cooldown <tick>）--left/--right/--both --as-console");
+            Messages.send(sender, "usage-npc-mode");
+            Messages.send(sender, "usage-npc-params");
         }
-        sender.sendMessage(PREFIX + "动作: use attack mine swing drop dropstack jump move look turn"
-                + " sneak unsneak sprint unsprint stop hotbar swaphands mount dismount");
-        sender.sendMessage(PREFIX + "  attack 只打实体；挖方块用 mine（例如 /sunplayer <名字> mine），"
-                + "受硬度、工具和不可破坏方块限制");
+        Messages.send(sender, "usage-actions");
+        Messages.send(sender, "usage-mine-note");
     }
 
     /**

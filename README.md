@@ -194,6 +194,41 @@ fake-player-tag:
 
 ---
 
+### pvpbot.yml：机器人的全部参数
+
+`/pvpbot` 的行为参数都在 `plugins/SunPlayer/pvpbot.yml` 里（首次启动自动生成），改完 `/sunplayer reload`；
+已经生成的机器人保持创建时的数值，之后新生成的才生效。文件分两块：
+
+```yaml
+common:
+  eat-health-fraction: 0.6          # 血量低于这个比例开始吃 / 喝
+  potion-cooldown-ticks: 40         # 两瓶药水间隔
+  spear-charge-ticks: 30
+  aerial-boost-speed: 0.32          # 滑翔速度低于它才点烟花
+
+difficulty:
+  1:
+    reaction-ticks: 16              # 反应时间（tick），越大越迟钝
+    aim-error: 18.0                 # 瞄准误差（度）
+    miss-chance: 0.50               # 挥空率
+    inventory-swap-ticks: 40        # 开背包换物品要多久
+    elytra: false                   # 这一档能不能用鞘翅追人
+    spear: true
+  2: { ... }
+  3: { ... }
+  4: { ... }
+```
+
+每档难度各自有：反应时间、起手延迟与抖动、瞄准误差、挥空率、最低蓄力、出手距离、闪避/举盾概率、砍后硬直、
+是否疾跑/绕圈/跳劈/拉扯/暴击跳、重锤冷却、抢刀、疾跑撞击；以及换物品时间 `inventory-swap-ticks`、
+是否用鞘翅 `elytra`、烟花冷却 `elytra-boost-cooldown-ticks`、是否用长矛 `spear`。
+默认难度 1-2 不用鞘翅（等同于给它们加 `--noely`），3-4 才飞；想全开就把 `elytra` 改回 `true`。
+
+**换物品时间**：换不死图腾、扔溅射药水、开始吃喝之前会先等 `inventory-swap-ticks`，这段时间不能攻击，
+等同于打开了背包；从背包（不在快捷栏）里换武器也会多等这么久。设为 `0` = 立刻换（老行为）。
+
+---
+
 ## 保护插件（WorldGuard 等）
 
 假人会像真人一样报告移动，所以 WorldGuard 的 `entry` / `exit`（禁止进入区域）、领地类插件、
@@ -262,6 +297,24 @@ protection:
 ```
 
 改完配置执行 `/sunplayer reload` 即可生效，在线假人不受影响。
+
+---
+
+## 消息（message.yml）
+
+`plugins/SunPlayer/message.yml`（首次启动自动生成）里是所有玩家能看到的提示，支持 `&` 颜色代码和
+`{0}` `{1}` 这样的参数：
+
+```yaml
+prefix: "&6[SunPlayer] &r"
+messages:
+  no-permission: "&c你没有权限使用假人。"
+  create-success: "&a已生成假人 {0}（服务端名 {1}）"
+  pvpbot-created: "&a已生成 {0}（服务端名 {1}），只追 {2}；装备复制你当前的背包"
+```
+
+删掉某一项会用内置文案；文件存在但写错时只会警告一次并回退内置文案，不会影响命令。改完 `/sunplayer reload`。
+`/sunplayer list` 每行里的 `[假人]/[机器人]` 标签和坐标是拼装出来的，不在这份文件里。
 
 ---
 
@@ -488,6 +541,46 @@ fake-player-tag:
 
 ---
 
+### pvpbot.yml: every bot parameter
+
+All `/pvpbot` behaviour lives in `plugins/SunPlayer/pvpbot.yml` (created on first start); edit it and run
+`/sunplayer reload`. Bots that are already online keep the values they were created with; the next
+`/pvpbot` picks the new ones up. It has two blocks:
+
+```yaml
+common:
+  eat-health-fraction: 0.6          # health fraction at which the bot eats / drinks
+  potion-cooldown-ticks: 40         # gap between two potions
+  spear-charge-ticks: 30
+  aerial-boost-speed: 0.32          # glide speed below which a firework is used
+
+difficulty:
+  1:
+    reaction-ticks: 16              # reaction time in ticks (higher = slower)
+    aim-error: 18.0                 # aim error in degrees
+    miss-chance: 0.50               # whiff chance
+    inventory-swap-ticks: 40        # how long "opening the inventory" takes
+    elytra: false                   # whether this difficulty may chase with an elytra
+    spear: true
+  2: { ... }
+  3: { ... }
+  4: { ... }
+```
+
+Each difficulty has its own reaction time, attack delay and jitter, aim error, miss chance, minimum charge,
+reach margin, dodge/block chance, post-swing recovery, whether it sprints/strafes/jump-dodges/kites/crit-jumps,
+mace cooldown, punish window and sprint hits — plus the new `inventory-swap-ticks`, `elytra`,
+`elytra-boost-cooldown-ticks` and `spear`.
+By default difficulties 1-2 do not use an elytra (the same as `--noely` for them); 3-4 do. Set `elytra: true`
+for all of them if you want the old behaviour.
+
+**Inventory time**: swapping a totem into the offhand, throwing a splash potion or starting to eat/drink now
+waits `inventory-swap-ticks` first, and the bot cannot attack during that window — as if it had its inventory
+open. Swapping a weapon out of the main inventory (not the hotbar) also costs that many ticks. Set it to `0`
+for the old instant swap.
+
+---
+
 ## Protection Plugins (WorldGuard, …)
 
 Fake players now report their movement like a real player, so WorldGuard's `entry` / `exit` flags
@@ -558,6 +651,25 @@ protection:
 ```
 
 Run `/sunplayer reload` after editing the config; online fake players are unaffected.
+
+---
+
+## Messages (`message.yml`)
+
+`plugins/SunPlayer/message.yml` (created on first start) holds every player-facing message, with `&` colour
+codes and `{0}` `{1}` arguments:
+
+```yaml
+prefix: "&6[SunPlayer] &r"
+messages:
+  no-permission: "&c你没有权限使用假人。"
+  create-success: "&a已生成假人 {0}（服务端名 {1}）"
+  pvpbot-created: "&a已生成 {0}（服务端名 {1}），只追 {2}；装备复制你当前的背包"
+```
+
+Delete a key to fall back to the bundled text; a broken file only logs a warning and keeps the built-in text,
+so commands never break. Run `/sunplayer reload` after editing. The `[假人]/[机器人]` labels and coordinates
+of each `/sunplayer list` line are assembled in code and are not part of this file.
 
 ---
 

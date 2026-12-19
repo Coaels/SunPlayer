@@ -1,0 +1,195 @@
+# PVP 机器人（/pvpbot）行为参数
+#
+# 时间类单位都是 tick（20 tick = 1 秒）；距离单位是格；概率 / 比例是 0.0-1.0。
+# 改完执行 /sunplayer reload；已经在线的机器人保持创建时的数值，之后新生成的 /pvpbot 才用新值。
+# 删掉某一项 = 使用内置默认值（就是本文件里写的这些数）。
+# 难度 1-4：1=新手 2=入门 3=资深 4=极限。
+
+common:
+  # 追出去这么远还没追上就放弃（主人跑远了假人原地站着）。
+  max-chase-distance: 64.0
+  # 主人朝向和"看向自己"的方向夹角余弦超过它，才算"在瞄我"（用于举盾 / 提前躲闪）。
+  threat-dot: 0.90
+
+  # ---- 吃东西 / 喝药水 / 不死图腾 ----
+  # 血量低于最大血量的这个比例就开始觅食（0.6 = 12 点血）。
+  eat-health-fraction: 0.6
+  # 金苹果只在血量低于这个比例时才吃（急救用）。
+  golden-apple-health-fraction: 0.35
+  # 吃完一口后至少隔这么久才再吃。
+  consume-cooldown-ticks: 40
+  # 一次进食 / 喝药最多等这么久，超时视为状态卡住。
+  consume-timeout-ticks: 200
+  # 边吃边退：主人进入这个距离就往后跑。
+  eat-flee-distance: 9.0
+  # 多少 tick 检查一次副手的不死图腾。
+  totem-check-interval: 5
+  # 血量低于这个比例先喝瞬间治疗药水。
+  potion-heal-health-fraction: 0.5
+  # 药水效果剩余时间低于这么多 tick 就补一瓶。
+  potion-refresh-ticks: 200
+  # 两瓶药水之间的间隔。
+  potion-cooldown-ticks: 40
+  # 超过这个距离就不往主人身上扔负面药水（扔不到位）。
+  potion-throw-distance: 9.0
+
+  # ---- 远程武器 ----
+  ranged-min-distance: 6.0
+  ranged-max-distance: 14.0
+  # 主人连续待在这个距离以外、而且没冲过来，才值得切弓（见 ranged-patience-ticks）。
+  ranged-engage-distance: 9.0
+  ranged-patience-ticks: 60
+  ranged-closing-tolerance: 0.03
+  # 距离被压到这么近，弓 / 弩 / 三叉戟就收起来。
+  ranged-abort-distance: 4.0
+  # 收弓之后这么久内不再拿远程武器。
+  ranged-lockout-ticks: 40
+  # 刚被打了之后这么久内不折腾武器。
+  hurt-lockout-ticks: 40
+
+  # ---- 读招 / 闪避 / 走位 ----
+  # 主人挥刀后多少 tick 内算"武器在回气"的抢刀窗口。
+  punish-window-ticks: 14
+  # 主人蓄力低于这个比例才算真的空窗。
+  punish-charge-max: 0.5
+  # 主人起手后这么多 tick 内不闪避（先抢刀）。
+  swing-dodge-lockout-ticks: 6
+  # 绕圈方向保持时长 = 基数 + 随机抖动。
+  strafe-hold-base-ticks: 10
+  strafe-hold-jitter-ticks: 9
+  # 贴身绕圈的维持半径和容差（太近后退、太远贴近、刚好只横移）。
+  strafe-circle-radius: 0.85
+  strafe-circle-tolerance: 0.35
+  # 疾跑撞击：出手蓄力下限和没有理由时的概率。
+  sprint-hit-min-charge: 0.9
+  sprint-hit-chance: 0.35
+  # 主人连续在受击无敌帧里最多等多少 tick。
+  max-invulnerable-waits: 12
+
+  # ---- 长矛 ----
+  spear-min-distance: 1.9
+  spear-raise-min-distance: 2.2
+  spear-raise-distance: 5.5
+  # 一次举矛最多举这么久，之后放下重新判断。
+  spear-charge-ticks: 30
+  spear-raise-cooldown-ticks: 6
+  # 举矛时想保持的交战距离（矛在 2 格以内打不到）。
+  spear-sweet-min: 2.4
+  spear-sweet-max: 3.6
+
+  # ---- 鞘翅空战 ----
+  aerial-chase-distance: 64.0
+  # 滑翔时水平速度低于它、或离主人超过 boost-distance、或贴地，才点烟花加速。
+  aerial-boost-speed: 0.32
+  aerial-boost-distance: 14.0
+  # 离地这么低就拉平，别栽进地里。
+  aerial-level-height: 3.5
+  # 地表起飞后多久才能再跳一下。
+  aerial-takeoff-cooldown-ticks: 12
+  # 空中扔风弹的冷却。
+  aerial-wind-charge-cooldown-ticks: 30
+
+  # ---- 重锤 + 风弹连招 ----
+  mace-combo-min-distance: 2.0
+  mace-combo-max-distance: 7.0
+  mace-jump-ticks: 30
+
+  # 估算"拉弓来得及吗"用的拉满时间。
+  bow-draw-ticks: 22.0
+  crossbow-draw-ticks: 27.0
+  trident-draw-ticks: 12.0
+
+# 每档难度各自的参数。没有写出的项沿用上面这套内置默认值。
+difficulty:
+  1:
+    reaction-ticks: 16            # 反应时间（每 N tick 才重新判断瞄哪 / 举盾 / 躲）
+    attack-delay: 8               # 看到对手进范围后先愣多少 tick
+    attack-delay-jitter: 6        # 再随机加 0..N tick
+    aim-error: 18.0               # 瞄准误差（度）
+    miss-chance: 0.50             # 挥空率
+    min-charge: 0.55              # 出手武器最低蓄力
+    reach-margin: 0.50            # 必须比原版距离更近这么多才出手
+    dodge-chance: 0.02            # 闪避概率
+    block-chance: 0.05            # 举盾概率
+    swing-recovery: 4             # 砍完一刀后的额外发呆 tick
+    sprint: false
+    strafe: false
+    jump-dodge: false
+    kite: false
+    crit-jump: false
+    mace-cooldown-ticks: 200
+    punish-window: false
+    sprint-hit: false
+    inventory-swap-ticks: 40      # 打开背包换物品要多久（图腾 / 药水 / 食物）
+    elytra: false                 # 这一档允不允许用鞘翅追人
+    elytra-boost-cooldown-ticks: 20
+    spear: true
+  2:
+    reaction-ticks: 12
+    attack-delay: 4
+    attack-delay-jitter: 5
+    aim-error: 11.0
+    miss-chance: 0.35
+    min-charge: 0.62
+    reach-margin: 0.35
+    dodge-chance: 0.08
+    block-chance: 0.15
+    swing-recovery: 2
+    sprint: true
+    strafe: false
+    jump-dodge: false
+    kite: false
+    crit-jump: false
+    mace-cooldown-ticks: 140
+    punish-window: false
+    sprint-hit: false
+    inventory-swap-ticks: 28
+    elytra: false
+    elytra-boost-cooldown-ticks: 18
+    spear: true
+  3:
+    reaction-ticks: 6
+    attack-delay: 2
+    attack-delay-jitter: 2
+    aim-error: 3.5
+    miss-chance: 0.15
+    min-charge: 0.80
+    reach-margin: 0.20
+    dodge-chance: 0.55
+    block-chance: 0.75
+    swing-recovery: 1
+    sprint: true
+    strafe: true
+    jump-dodge: true
+    kite: true
+    crit-jump: true
+    mace-cooldown-ticks: 90
+    punish-window: true
+    sprint-hit: true
+    inventory-swap-ticks: 16
+    elytra: true
+    elytra-boost-cooldown-ticks: 16
+    spear: true
+  4:
+    reaction-ticks: 3
+    attack-delay: 1
+    attack-delay-jitter: 1
+    aim-error: 0.8
+    miss-chance: 0.05
+    min-charge: 0.90
+    reach-margin: 0.08
+    dodge-chance: 0.90
+    block-chance: 0.97
+    swing-recovery: 1
+    sprint: true
+    strafe: true
+    jump-dodge: true
+    kite: true
+    crit-jump: true
+    mace-cooldown-ticks: 45
+    punish-window: true
+    sprint-hit: true
+    inventory-swap-ticks: 8
+    elytra: true
+    elytra-boost-cooldown-ticks: 12
+    spear: true

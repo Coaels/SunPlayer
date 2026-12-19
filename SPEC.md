@@ -2831,3 +2831,57 @@ fake-player-tag:
 - 测试用假人 `Bot_SkinFake`（CREATIVE，测试服 `debug: true`），禁区 `x 2..6, y -64..-55, z -2..2`
 - `probe.jar` 只装在本地测试服，验证完已从 `plugins/` 移除；源码留在 `testservers/probe/`
 - 测试服内存紧张，启动参数降到 `-Xms256M -Xmx768M -XX:TieredStopAtLevel=1` 才起得来
+
+## 53. `pvpbot.yml` 全参数化 + 换物品时间 + 鞘翅/长矛按难度（0.16.0）
+
+### 53.1 需求
+
+- 鞘翅 + 长矛的机器人像开了外挂：疯狂拉开、飞回来、再攻击，要求按难度收敛并可调；
+- 换不死图腾、扔药水、吃东西要模拟「打开背包换物品」的时间，且 1-4 难度分别控制；
+- 把 `/pvpbot` 的大多数行为参数放进新的 `pvpbot.yml`。
+
+### 53.2 修改
+
+- 新增 `pvpbot.yml`（`src/main/resources/pvpbot.yml`，首次启动释放到插件目录，`/sunplayer reload` 重读）：
+  - `common:` 跨难度共享：进食/药水/图腾、远程武器、读招/闪避/走位、长矛、鞘翅、重锤连招等 48 项；
+  - `difficulty.1..4:` 每档：`reaction-ticks`、`attack-delay(-jitter)`、`aim-error`、`miss-chance`、
+    `min-charge`、`reach-margin`、`dodge-chance`、`block-chance`、`swing-recovery`、`sprint`、`strafe`、
+    `jump-dodge`、`kite`、`crit-jump`、`mace-cooldown-ticks`、`punish-window`、`sprint-hit`，
+    以及新增的 `inventory-swap-ticks`、`elytra`、`elytra-boost-cooldown-ticks`、`spear`。
+  - `PvpBotConfig` 负责读取：缺项回落内置默认（就是原来的数值），越界钳制（概率 0-1、tick ≥ 0 等）；
+    文件读失败只记一行警告并用默认值。`PvpMode` 构造时捕获本档 `Tuning`，已在线机器人不受 reload 影响。
+  - 原 `PvpMode` 里的 `Grade` 表和 18 个难度字段删掉，默认值搬进 `PvpBotConfig`；`Difficulty` 只留编号与名字。
+  - `PvpMode` 里原先写死的 ~48 个常量改为从 `common` / `tuning` 读取（含烟花冷却、起飞冷却、风弹冷却）。
+- 背包换物品时间 `inventory-swap-ticks`（默认 1-4 档 = 40 / 28 / 16 / 8 tick）：
+  - 换图腾到副手、扔溅射药水、开始吃喝：决定之后先等 n tick，时间到才真正换物品 / 使用；
+  - 这段期间 `swappingItem()` 为真，`afterTick()` 直接返回：不能近战、不能拉弓，模拟腾不出手；
+  - 从背包（不是快捷栏）换武器：`switchCooldown` 至少延长到 n tick；
+  - 把该项设成 0 就回到旧行为（立刻换）。
+- 鞘翅 / 长矛按难度控制：
+  - 每档 `elytra: false` 等效 `--noely`（不继承、不装备，主人飞在天上时只在地面躲）；默认 1-2 档关、3-4 档开；
+  - `elytra-boost-cooldown-ticks` 替代写死的 12（默认 20/18/16/12），低难度点火频率更低；
+  - 每档 `spear: false` 时不选矛、已持矛按近战处理、不举矛；
+  - `--noely` 仍然优先；存档只记 `--noely` 标志（`noElytraFlag`），不把配置里的 `elytra: false` 写死进存档。
+
+### 53.3 验证（Paper 1.21.11）
+
+- 0.16.0 启动：生成 `pvpbot.yml`、`message.yml`，无异常、无缺失键警告；
+- owner bot 执行 `/pvpbot 1` 成功生成 `Bot_pvpbot_1`，正常开打；
+- 受伤后日志出现「打开背包换图腾（…）」和「打开背包拿食物/药水（槽位 3，40 tick 后使用）」，40 tick 后出现
+  「开始用 Golden Apple」；说明换物品延迟生效且默认值来自 pvpbot.yml；
+- `/sunplayer reload` 后把 `message.yml` 前缀从 `&6[SunPlayer] &r` 改成 `&a[SP] &r`，下一条回复立即变成绿色前缀；
+  `pvpbot.yml` 里 `inventory-swap-ticks: 40 → 80` 后 reload 正常（无解析错误）。
+- 未复测到的部分：无头客户端第二次重连后聊天命令不再被这个测试服处理（与本次改动无关），所以改 80 之后的
+  新 bot 没再生成出来；自定义值路径靠的与默认值同一条代码，默认值的 40 tick 已实测。
+
+## 54. `message.yml` 可配置提示（0.16.0）
+
+- 新增 `message.yml`（`src/main/resources/message.yml`，首次启动释放，`/sunplayer reload` 重读）：
+  - `prefix:` 每条消息的前缀；`messages:` 下一百多个键对应所有玩家可见提示；
+  - 支持 `&` 颜色代码（`&c`、`&a`、`&l` ……）和 `{0}` `{1}` 位置参数；
+  - 删掉某项 = 用 jar 内的内置文案；文件损坏只记一行警告并继续用内置文案。
+- 新增 `Messages` 类：先读 jar 内默认，再用服务器文件覆盖，`send()` / `render()` / `raw()`；
+  颜色用 `LegacyComponentSerializer.legacyAmpersand()` 解析，所以 `&` 代码在聊天栏和 RCON 都生效。
+- `SunPlayerCommand`、`PvpBotCommand`、`FakePlayerManager`（创建失败回执）、`InvseeGui`（两条拒绝/离线提示）
+  全部改为 `Messages.send(...)`；`/sunplayer list` 的每一行（`[假人]/[机器人]` 标签、坐标）仍是组件拼装。
+- 默认前缀从纯文本 `[SunPlayer] ` 改成 `&6[SunPlayer] &r`（可在 message.yml 改回去）。

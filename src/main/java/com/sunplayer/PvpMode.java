@@ -96,7 +96,6 @@ public final class PvpMode {
     }
 
     /** 追到这么远就放弃（主人跑远了，假人站在原地看着，不再满世界找）。 */
-    private static final double MAX_CHASE_DISTANCE = 64.0D;
 
     /**
      * 离开攻击范围超过这么多 tick 才算"重新接近"。击退造成的短暂出圈（一两次挥砍之间）不重新
@@ -105,64 +104,45 @@ public final class PvpMode {
     private static final int REACQUIRE_GAP_TICKS = 6;
 
     /** 主人朝这个方向的锥形范围内才算"他在瞄我"，用于举起盾牌 / 提前躲闪。 */
-    private static final double THREAT_DOT = 0.90D;
 
     /** 血量低于这个比例时开始找吃的（满血 20 点时大约是 12 点）。 */
-    private static final float EAT_HEALTH_FRACTION = 0.6F;
 
     /** 金苹果只在血量低于这个比例（急救）或没有普通食物时才吃，避免拿金苹果当面包啃。 */
-    private static final float GOLDEN_APPLE_HEALTH_FRACTION = 0.35F;
 
     /** 吃完一口之后至少隔这么久才会再吃，避免一直举着食物。 */
-    private static final int CONSUME_COOLDOWN_TICKS = 40;
 
     /** 一次进食 / 喝药最多等这么久（原版最长的食物也就 32 tick），超时说明状态卡住了。 */
-    private static final int CONSUME_TIMEOUT_TICKS = 200;
 
     /** 边吃边逃：主人进入这个距离就往后跑。 */
-    private static final double EAT_FLEE_DISTANCE = 9.0D;
 
     /** 副手槽位（0-8 快捷栏，9-35 背包，36-39 盔甲，40 副手）。 */
     private static final int OFFHAND_SLOT = 40;
 
     /** 图腾多久检查一次副手：太频繁是白算，太慢会在两次伤害之间来不及。 */
-    private static final int TOTEM_CHECK_INTERVAL = 5;
 
     /** 血量低于这个比例就先喝 / 扔治疗药水，再考虑食物（食物回得慢）。 */
-    private static final float POTION_HEAL_HEALTH_FRACTION = 0.5F;
 
     /** 药水的效果剩余时间低于这么多 tick 就补一瓶（0.13.3：快到时间自动再扔/再喝一次）。 */
-    private static final int POTION_REFRESH_TICKS = 200;
 
     /** 两瓶药水之间的间隔，免得一口气把一背包药水全灌下去。 */
-    private static final int POTION_COOLDOWN_TICKS = 40;
 
     /** 贴着主人这么近还给对面上 buff 药水是白扔；超过这个距离 debuff 也扔不到位。 */
-    private static final double POTION_THROW_DISTANCE = 9.0D;
 
     /** 远程武器喜欢的交战距离：低于这个距离就往后退，高于上限就追近。 */
-    private static final double RANGED_MIN_DISTANCE = 6.0D;
-    private static final double RANGED_MAX_DISTANCE = 14.0D;
 
     /**
      * 切远程武器的门槛（0.13.3）：主人必须连续这么远、而且没在往假人这边冲，才值得把弓拿出来。
      * 否则就是追人——以前的判断只看"这一刻够不够远"，主人在 9 格外停顿一下，假人就收刀拉弓，
      * 结果该追的时候不追。
      */
-    private static final double RANGED_ENGAGE_DISTANCE = 9.0D;
     /** 连续远离这么久（3 秒）才算"他在躲我"，只有这时才切远程武器。 */
-    private static final int RANGED_PATIENCE_TICKS = 60;
     /** 接近速度超过这个数就不算"远离"：主人在往假人这边跑，那就先追。 */
-    private static final double RANGED_CLOSING_TOLERANCE = 0.03D;
 
     /** 距离被压到这个数以内，弓/弩/三叉戟就是负担了：射一发或者直接收起来换近战。 */
-    private static final double RANGED_ABORT_DISTANCE = 4.0D;
 
     /** 收弓之后这么久内不再拿远程武器，避免在阈值上来回换、每次换都白丢一次拉弓。 */
-    private static final int RANGED_LOCKOUT_TICKS = 40;
 
     /** 刚被打中后的这么多 tick 内不折腾武器（尤其是不要在贴身时开始拉弓）。 */
-    private static final int HURT_LOCKOUT_TICKS = 40;
 
     /**
      * 读招（0.14.0）：主人挥出这一刀之后，武器要从零重新蓄力，这段时间就是抢刀的空窗。
@@ -171,11 +151,8 @@ public final class PvpMode {
      * 站着挨打，假人也跟着等满自己的蓄力。现在看到主人起手就在这段 tick 内压上去补刀。
      * 14 tick ≈ 一把剑从 0 蓄到满需要的时间，正好是他下一刀真正有威胁之前。
      */
-    private static final int PUNISH_WINDOW_TICKS = 14;
     /** 还要他武器确实还是空的：蓄力低于这个比例才算「刚挥完、还在回气」。 */
-    private static final float PUNISH_CHARGE_MAX = 0.5F;
     /** 主人起手后这么多 tick 内不闪避：现在是抢刀的时候，不是躲的时候。 */
-    private static final int SWING_DODGE_LOCKOUT_TICKS = 6;
 
     /**
      * 绕圈走位的方向保持时长：基数 + 抖动，再叠加这个难度的反应时间。
@@ -183,8 +160,6 @@ public final class PvpMode {
      * <p>方向换得太勤（原来的 8-17 tick）看起来像原地抖；真人是一个方向绕一两秒，等对手
      * 跟枪跟不上再换边。
      */
-    private static final int STRAFE_HOLD_BASE_TICKS = 10;
-    private static final int STRAFE_HOLD_JITTER_TICKS = 9;
 
     /**
      * 绕圈走位（0.14.0）：射程内按住一个半径绕圈，而不是一路顶进对手的碰撞箱。
@@ -193,119 +168,39 @@ public final class PvpMode {
      * 假人仍然会一点点往里挤，最后整场都贴在 1.1 格（自己的击退、暴击角度全被挤没了）。真人是
      * 「维持一个半径」——太近往外退、太远往里贴、刚好时纯横向。
      */
-    private static final double STRAFE_CIRCLE_RADIUS = 0.85D;
     /** 半径的容差：离目标半径这么近就只横向不再前后动。 */
-    private static final double STRAFE_CIRCLE_TOLERANCE = 0.35D;
 
     /** 疾跑撞击：原版要求蓄力 > 0.9 才给额外击退（{@code Player#attack} 的 flag1）。 */
-    private static final float SPRINT_HIT_MIN_CHARGE = 0.9F;
     /** 没有别的理由时，高手也会偶尔用疾跑撞击把对手推开（连击/打断节奏）。 */
-    private static final float SPRINT_HIT_CHANCE = 0.35F;
     /** {@link #ownerSwingAge} 的"不知道 / 没在挥"。 */
     private static final int NO_SWING = 99;
     /** 主人连续这么多 tick 都在受击无敌帧里，就不再等（多半是有别人在打他）。 */
-    private static final int MAX_INVULNERABLE_WAITS = 12;
 
     /**
      * 长矛是 1.21.11 的“动能武器”：右键举矛冲刺，靠 {@code KineticWeapon} 的射线造成伤害。
      * 矛的攻击距离是 2.0-4.5 格（{@code AttackRange}），太近反而戳不到，所以冲锋窗口取 1.9-5.5 格。
      */
-    private static final double SPEAR_MIN_DISTANCE = 1.9D;
     /** 只有退到这个距离以外才重新举矛（比放下距离高 0.3，避免在阈值上反复举放）。 */
-    private static final double SPEAR_RAISE_MIN_DISTANCE = 2.2D;
-    private static final double SPEAR_RAISE_DISTANCE = 5.5D;
     /** 一次举矛最多举这么久（1.5 秒），之后放下重新判断，避免一直举着不动。 */
-    private static final int SPEAR_CHARGE_TICKS = 30;
     /** 放下矛之后这么久内不再举，防止距离在阈值上抖动时反复举放。 */
-    private static final int SPEAR_RAISE_COOLDOWN_TICKS = 6;
     /** 举矛时想保持的交战距离：矛在 2 格以内打不到，站太远又够不着。 */
-    private static final double SPEAR_SWEET_MIN = 2.4D;
-    private static final double SPEAR_SWEET_MAX = 3.6D;
 
     /**
      * 空战：主人用鞘翅/飞行时，假人有鞘翅就会起飞追；没鞘翅就只躲。
      * 滑翔靠原版 {@code LivingEntity#travelFallFlying} 的物理，假人只需要像客户端一样
      * 调整朝向（俯仰决定速度）并用烟花火箭加速。
      */
-    private static final double AERIAL_CHASE_DISTANCE = 64.0D;
     /** 滑翔时低于这个速度就点烟花；拉开太远也点。 */
-    private static final double AERIAL_BOOST_SPEED = 0.32D;
-    private static final double AERIAL_BOOST_DISTANCE = 14.0D;
     /** 离地这么低就拉平，别一头栽进地里。 */
-    private static final double AERIAL_LEVEL_HEIGHT = 3.5D;
 
     /**
      * 重锤 + 风弹连招：对着脚下丢风弹把自己炸上天，下落时用重锤砸。
      * 重锤的 smash 伤害按摔落距离算（>1.5 格），假人没有客户端，摔落距离要自己补。
      */
-    private static final int MACE_COMBO_COOLDOWN_TICKS = 90;
-    private static final double MACE_COMBO_MIN_DISTANCE = 2.0D;
-    private static final double MACE_COMBO_MAX_DISTANCE = 7.0D;
-    private static final int MACE_JUMP_TICKS = 30;
-
     /** 弓 / 弩拉满需要的 tick 数（三叉戟按 12 算），用来估算"来得及射吗"。 */
-    private static final double BOW_DRAW_TICKS = 22.0D;
-    private static final double CROSSBOW_DRAW_TICKS = 27.0D;
-    private static final double TRIDENT_DRAW_TICKS = 12.0D;
 
     /** 背包槽位数：0-8 快捷栏，9-35 主背包，36-39 盔甲，40 副手。 */
     private static final int INVENTORY_SLOTS = 41;
-
-    /**
-     * 4 个难度按"真人练了多久"标定，下标就是难度编号。
-     *
-     * <p>{@code reactionTicks} 是"反应时间"：目标位置、瞄准角度、要不要举盾、要不要躲，都只在
-     * 每 N tick 重新判断一次，中间沿用上一次的结果。数值越大越迟钝，看起来就越像人。
-     *
-     * <p>{@code attackDelay}/{@code attackDelayJitter}：看到对手踏进攻击范围之后，还要再等多少
-     * tick 才打出第一下（后面再加 0..jitter 的随机）。真人不会在进入 3 格的同一 tick 就出手；
-     * 被击退、重新拉开距离再贴回来，也会重新愣一次。
-     *
-     * <p>{@code missChance} 是挥空率。真人会瞄偏、会早按、会被走位晃掉；假人原先每一刀必中，
-     * 这比任何反应时间都更像外挂。挥空照样消耗冷却、照样有挥砍动作。
-     *
-     * <p>{@code minCharge}：每一下出手的最低蓄力（{@code getAttackStrengthScale}），实际目标是
-     * 在 {@code minCharge} 到 1.0 之间随机。新手经常没蓄满就砍，伤害自然低一截。
-     *
-     * <p>{@code reachMargin}：要贴到比原版攻击距离更近才肯出手，免得"卡在 3 格边缘挥刀"。
-     *
-     * <p>{@code swingRecovery}：砍完一刀之后至少发这么久呆（tick）。新手砍完会愣一下再补刀，
-     * 高手几乎是贴着脸连续点击。这个值和蓄力取较大者，所以只影响"比蓄力还快"的那部分。
-     *
-     * <p>{@code kite} 是"打一下就退"的拉扯：砍完刀趁冷却往后退，等蓄力快满再贴回来。
-     * {@code critJump} 是起跳后趁下落出手打暴击（原版暴击要求不疾跑、且在下落）。
-     *
-     * <p>{@code punishWindow}（0.14.0）：会看主人的挥砍动作，在他武器还没重新蓄满的空窗里
-     * 抢刀、并且不在受击无敌帧里白交刀。{@code sprintHit}：命中那一刻按疾跑，拿原版的 +0.5
-     * 击退把对手推出去（连击/打断），只有高段位会用。
-     */
-    private record Grade(int reactionTicks, int attackDelay, int attackDelayJitter,
-                         float aimError, float missChance, float minCharge, float reachMargin,
-                         float dodgeChance, float blockChance, int swingRecovery,
-                         boolean sprint, boolean strafe, boolean jumpDodge, boolean kite,
-                         boolean critJump, int maceCooldown,
-                         boolean punishWindow, boolean sprintHit) {
-    }
-
-    private static final Grade[] GRADES = {
-            null,
-            // 1 新手 ≈ 一个月：反应 0.8 s，出手前愣 0.4-0.7 s，一半挥空、蓄力不满，砍完还发呆 4 tick。
-            new Grade(16, 8, 6, 18.0F, 0.50F, 0.55F, 0.50F, 0.02F, 0.05F, 4,
-                    false, false, false, false, false, 200,
-                    false, false),
-            // 2 入门 ≈ 五个月：有基本节奏和准头，会追会跑，但还不会拉扯和跳劈。
-            new Grade(12, 4, 5, 11.0F, 0.35F, 0.62F, 0.35F, 0.08F, 0.15F, 2,
-                    true, false, false, false, false, 140,
-                    false, false),
-            // 3 资深 ≈ 几年：准头、走位、举盾、跳劈、拉扯都有，还会读招抢刀。
-            new Grade(6, 2, 2, 3.5F, 0.15F, 0.80F, 0.20F, 0.55F, 0.75F, 1,
-                    true, true, true, true, true, 90,
-                    true, true),
-            // 4 极限：几乎外挂，只保留人的反应（0.15 s）和一点手滑。
-            new Grade(3, 1, 1, 0.8F, 0.05F, 0.90F, 0.08F, 0.90F, 0.97F, 1,
-                    true, true, true, true, true, 45,
-                    true, true),
-    };
 
     /**
      * 对外 4 个难度：1 新手（约一个月）、2 入门（约五个月）、3 资深（几年）、4 极限（接近外挂）。
@@ -323,48 +218,11 @@ public final class PvpMode {
         private final int number;
         private final String label;
         private final int grade;
-        private final int reactionTicks;
-        private final int attackDelay;
-        private final int attackDelayJitter;
-        private final float aimError;
-        private final float missChance;
-        private final float minCharge;
-        private final float reachMargin;
-        private final float dodgeChance;
-        private final float blockChance;
-        private final int swingRecovery;
-        private final boolean sprint;
-        private final boolean strafe;
-        private final boolean jumpDodge;
-        private final boolean kite;
-        private final boolean critJump;
-        private final int maceCooldown;
-        private final boolean punishWindow;
-        private final boolean sprintHit;
 
         Difficulty(int number, String label) {
-            Grade g = GRADES[number];
             this.number = number;
             this.label = label;
             this.grade = number;
-            this.reactionTicks = g.reactionTicks();
-            this.attackDelay = g.attackDelay();
-            this.attackDelayJitter = g.attackDelayJitter();
-            this.aimError = g.aimError();
-            this.missChance = g.missChance();
-            this.minCharge = g.minCharge();
-            this.reachMargin = g.reachMargin();
-            this.dodgeChance = g.dodgeChance();
-            this.blockChance = g.blockChance();
-            this.swingRecovery = g.swingRecovery();
-            this.sprint = g.sprint();
-            this.strafe = g.strafe();
-            this.jumpDodge = g.jumpDodge();
-            this.kite = g.kite();
-            this.critJump = g.critJump();
-            this.maceCooldown = g.maceCooldown();
-            this.punishWindow = g.punishWindow();
-            this.sprintHit = g.sprintHit();
         }
 
         public int number() {
@@ -380,20 +238,8 @@ public final class PvpMode {
             return this.grade;
         }
 
-        /** 难度越高，风弹 + 重锤连招用得越勤（冷却越短）。 */
-        public int maceComboCooldownTicks() {
-            return this.maceCooldown;
-        }
 
-        /** 会不会读主人的挥砍节奏、在空窗里抢刀（3-4 档）。 */
-        boolean readsOpponent() {
-            return this.punishWindow;
-        }
 
-        /** 命中时会不会按疾跑拿额外击退（3-4 档）。 */
-        boolean sprintHit() {
-            return this.sprintHit;
-        }
 
         /** {@code "2 入门"} — what the command prints and what the log keeps. */
         public String display() {
@@ -438,6 +284,10 @@ public final class PvpMode {
     private final FakePlayer player;
     private final ActionPack actions;
     private final Difficulty difficulty;
+    /** Shared values from {@code pvpbot.yml} (captured when this bot was created). */
+    private final PvpBotConfig.Common common;
+    /** This difficulty's values from {@code pvpbot.yml} (captured when this bot was created). */
+    private final PvpBotConfig.Tuning tuning;
     private final UUID ownerId;
     private final String ownerName;
     private final RandomSource random;
@@ -447,6 +297,8 @@ public final class PvpMode {
      * dodging ({@link #dodgeAerial()}) instead of a chase.
      */
     private final boolean noElytra;
+    /** Only the {@code --noely} command flag; what the save file records. */
+    private final boolean noElytraFlag;
 
     /** The owner's server-side player, or {@code null} when not reachable this sense pass. */
     private Player owner;
@@ -590,7 +442,7 @@ public final class PvpMode {
     private float ownerCharge = 1.0F;
     /** 主人还在受击无敌帧里：这一刀打上去会被原版吞掉。 */
     private boolean ownerInvulnerable;
-    /** 连续因为无敌帧而没出手的 tick 数，见 {@link #MAX_INVULNERABLE_WAITS}。 */
+    /** 连续因为无敌帧而没出手的 tick 数，见 {@link #this.common.maxInvulnerableWaits()}。 */
     private int invulnerableWaits;
     /** 疾跑撞击命中次数，只用于 debug 行。 */
     private long sprintHits;
@@ -605,6 +457,19 @@ public final class PvpMode {
 
     private int debugTicks = 20;
 
+    /**
+     * Pending "open the inventory and move an item" actions. Each one carries the absolute tick at
+     * which it finishes; until then the fake cannot attack, which is the cost of rummaging through
+     * its backpack (see {@link #swappingItem()}).
+     */
+    private long totemSwapAt;
+    private int totemSwapSlot = -1;
+    private long potionSwapAt;
+    private int potionSwapSlot = -1;
+    private boolean potionSwapAtOwner;
+    private long consumeSwapPendingAt;
+    private int consumeSwapPendingSlot = -1;
+
     PvpMode(FakePlayer player, ActionPack actions, Difficulty difficulty, UUID ownerId, String ownerName,
             boolean inheritOwner) {
         this(player, actions, difficulty, ownerId, ownerName, inheritOwner, false);
@@ -615,10 +480,14 @@ public final class PvpMode {
         this.player = player;
         this.actions = actions;
         this.difficulty = difficulty;
+        this.common = PvpBotConfig.current().common();
+        this.tuning = PvpBotConfig.current().tuning(difficulty);
         this.ownerId = ownerId;
         this.ownerName = ownerName;
         this.inheritOwner = inheritOwner;
-        this.noElytra = noElytra;
+        // A difficulty whose pvpbot.yml stanza has elytra: false behaves like --noely.
+        this.noElytra = noElytra || !this.tuning.elytra();
+        this.noElytraFlag = noElytra;
         this.random = player.getRandom();
         this.loadout = new ItemStack[INVENTORY_SLOTS];
         for (int slot = 0; slot < INVENTORY_SLOTS; slot++) {
@@ -627,8 +496,8 @@ public final class PvpMode {
         this.shieldHand = findShield(player);
         this.aimYaw = player.getYRot();
         this.aimPitch = player.getXRot();
-        this.swingChargeTarget = difficulty.minCharge
-                + this.random.nextFloat() * (1.0F - difficulty.minCharge);
+        this.swingChargeTarget = this.tuning.minCharge()
+                + this.random.nextFloat() * (1.0F - this.tuning.minCharge());
     }
 
     public Difficulty difficulty() {
@@ -645,7 +514,7 @@ public final class PvpMode {
      * no-elytra flag in {@link FakePlayerManager#PVP_NO_ELYTRA}.
      */
     public int savedPvpValue() {
-        return this.difficulty.number() | (this.noElytra ? FakePlayerManager.PVP_NO_ELYTRA : 0);
+        return this.difficulty.number() | (this.noElytraFlag ? FakePlayerManager.PVP_NO_ELYTRA : 0);
     }
 
     /** Whether a shield (anything with the block-attacks component) is in either hand right now. */
@@ -696,7 +565,7 @@ public final class PvpMode {
         }
         if (this.senseTicks-- <= 0) {
             this.sense();
-            this.senseTicks = this.difficulty.reactionTicks - 1;
+            this.senseTicks = this.tuning.reactionTicks() - 1;
             this.debugState();
         } else {
             // Where the owner is is not a decision, it is physics: a player always knows that much,
@@ -760,7 +629,7 @@ public final class PvpMode {
         // in front of a two-block wall forever. A ranged fake standing still at its preferred
         // distance is not stuck, so this only counts while it actually wants to close in.
         boolean wantsToClose = this.weapon.ranged()
-                ? this.distance > RANGED_MAX_DISTANCE
+                ? this.distance > this.common.rangedMaxDistance()
                 : this.distance > this.attackReach() + 0.8D;
         double speedSqr = this.player.getDeltaMovement().horizontalDistanceSqr();
         if (wantsToClose && speedSqr < 0.0025D) {
@@ -810,7 +679,7 @@ public final class PvpMode {
         }
         // hurtTime is set to ~10 on the hit and counts down; an increase means "was just hit".
         if (this.player.hurtTime > this.lastHurtTime) {
-            this.hurtRecently = HURT_LOCKOUT_TICKS;
+            this.hurtRecently = this.common.hurtLockoutTicks();
         } else if (this.hurtRecently > 0) {
             this.hurtRecently--;
         }
@@ -829,7 +698,7 @@ public final class PvpMode {
             // Piercing weapons have their own damage path; jumping would only slow the stabs down.
             return;
         }
-        if (!this.difficulty.critJump || this.critPending || this.critJumpNow) {
+        if (!this.tuning.critJump() || this.critPending || this.critJumpNow) {
             return;
         }
         if (this.attackCooldown > 0 || this.kiteTicks > 0 || this.dodgeTicks > 0) {
@@ -844,7 +713,7 @@ public final class PvpMode {
         if (this.player.getAttackStrengthScale(0.5F) < this.swingChargeTarget) {
             return;
         }
-        if (this.difficulty.sprintHit() && this.ceilingBlocksJump()) {
+        if (this.tuning.sprintHit() && this.ceilingBlocksJump()) {
             // 头顶被挡：跳起来也拿不到下落暴击，白白浪费两个 tick。这一刀留给 {@link #afterTick()}
             // 里的疾跑撞击。
             return;
@@ -858,6 +727,10 @@ public final class PvpMode {
     /** Runs after the vanilla tick: swings when the weapon is charged and the owner is in reach. */
     void afterTick() {
         if (this.consuming) {
+            return;
+        }
+        if (this.swappingItem()) {
+            // "打开背包" 换物品的这段时间里腾不出手打架，这就是换图腾 / 扔药水的代价。
             return;
         }
         if (this.weapon.ranged()) {
@@ -895,7 +768,7 @@ public final class PvpMode {
         // 之后还能站着回气。
         boolean punishWindow = this.punishWindow();
         if (!punishWindow && !this.critPending && this.ownerInvulnerable
-                && ++this.invulnerableWaits <= MAX_INVULNERABLE_WAITS) {
+                && ++this.invulnerableWaits <= this.common.maxInvulnerableWaits()) {
             // 主人还在受击无敌帧里（{@code invulnerableTime > 10} 时原版会把这一刀整个吞掉）。
             // 高手不会白交一刀：等他闪完再砍。低段位没这个纪律，照砍不误。
             // 万一别人（另一只假人、小怪）一直在他身上打，无敌帧就一直是满的——那也不能永远
@@ -907,9 +780,9 @@ public final class PvpMode {
         }
         if (++this.readyTicks == 1) {
             // Just got the owner in front of us: pick how long this difficulty needs to react.
-            this.windup = this.difficulty.attackDelay
-                    + (this.difficulty.attackDelayJitter > 0
-                            ? this.random.nextInt(this.difficulty.attackDelayJitter + 1) : 0);
+            this.windup = this.tuning.attackDelay()
+                    + (this.tuning.attackDelayJitter() > 0
+                            ? this.random.nextInt(this.tuning.attackDelayJitter() + 1) : 0);
             if (FakeConnection.debugMessages) {
                 Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
                         + " pvp 进入范围 t=" + this.ticks + " 起手=" + this.windup
@@ -929,7 +802,7 @@ public final class PvpMode {
         // A real player misses: the crosshair is a little off, the click came early, the target
         // strafed. The fake used to hit with every single swing, which is the least human thing
         // it did, so a miss is rolled per swing and costs the same animation and cooldown.
-        boolean whiff = this.random.nextFloat() < this.difficulty.missChance;
+        boolean whiff = this.random.nextFloat() < this.tuning.missChance();
         if (whiff) {
             this.whiffs++;
         }
@@ -961,11 +834,11 @@ public final class PvpMode {
         // 真正贴身出手时永远是站着砍，所以每一刀都软绵绵的。
         // 和下落暴击互斥：原版暴击要求不疾跑，两个不能同时要。
         boolean sprintHit = !whiff
-                && this.difficulty.sprintHit()
+                && this.tuning.sprintHit()
                 && this.weapon != Weapon.SPEAR
                 && !this.critPending
-                && this.player.getAttackStrengthScale(0.5F) >= SPRINT_HIT_MIN_CHARGE
-                && (this.ceilingBlocksJump() || this.random.nextFloat() < SPRINT_HIT_CHANCE);
+                && this.player.getAttackStrengthScale(0.5F) >= this.common.sprintHitMinCharge()
+                && (this.ceilingBlocksJump() || this.random.nextFloat() < this.common.sprintHitChance());
         if (sprintHit) {
             this.player.setSprinting(true);
             this.sprintHits++;
@@ -1027,16 +900,16 @@ public final class PvpMode {
         this.player.swing(InteractionHand.MAIN_HAND);
         // A beginner stands there for a moment after a swing instead of clicking again the instant
         // the bar is full; the high grades are back in your face immediately.
-        this.attackCooldown = Math.max(1, this.difficulty.swingRecovery);
+        this.attackCooldown = Math.max(1, this.tuning.swingRecovery());
         // Every swing re-rolls how much charge it will wait for: a beginner releases early, a
         // try-hard waits for the full bar.
-        this.swingChargeTarget = this.difficulty.minCharge
-                + this.random.nextFloat() * (1.0F - this.difficulty.minCharge);
+        this.swingChargeTarget = this.tuning.minCharge()
+                + this.random.nextFloat() * (1.0F - this.tuning.minCharge());
         if (fallingCrit) {
             this.crits++;
         }
         // High grades back off while the weapon recharges instead of standing in the owner's face.
-        this.kiteTicks = this.difficulty.kite ? 9 : 0;
+        this.kiteTicks = this.tuning.kite() ? 9 : 0;
         if (!whiff) {
             this.attacks++;
         }
@@ -1063,6 +936,9 @@ public final class PvpMode {
         this.ownerSwingingLast = false;
         this.ownerInvulnerable = false;
         this.invulnerableWaits = 0;
+        this.totemSwapSlot = -1;
+        this.potionSwapSlot = -1;
+        this.consumeSwapPendingSlot = -1;
     }
 
     // ------------------------------------------------------------ gear / weapons
@@ -1159,7 +1035,7 @@ public final class PvpMode {
             return;
         }
         if (stack.has(DataComponents.PIERCING_WEAPON)) {
-            this.weapon = Weapon.SPEAR;
+            this.weapon = this.tuning.spear() ? Weapon.SPEAR : Weapon.MELEE;
         } else if (stack.is(Items.BOW)) {
             this.weapon = this.hasAmmo(stack) ? Weapon.BOW : Weapon.MELEE;
         } else if (stack.is(Items.CROSSBOW)) {
@@ -1226,8 +1102,12 @@ public final class PvpMode {
             return;
         }
         this.switchCooldown = leavingRanged ? 10 : 6;
+        if (this.findChoice(want, 0, 8) < 0) {
+            // 要用的武器在背包里而不是快捷栏：开背包拿出来的时间也要算上。
+            this.switchCooldown = Math.max(this.switchCooldown, this.tuning.inventorySwapTicks());
+        }
         if (leavingRanged) {
-            this.rangedLockout = RANGED_LOCKOUT_TICKS;
+            this.rangedLockout = this.common.rangedLockoutTicks();
         }
         this.abandonRanged();
         if (!this.switchTo(want)) {
@@ -1258,7 +1138,7 @@ public final class PvpMode {
             if (this.hasUsable(Choice.AXE)) {
                 return Choice.AXE;
             }
-            if (d <= 4.5D && this.hasUsable(Choice.SPEAR)) {
+            if (d <= 4.5D && this.spearUsable()) {
                 return Choice.SPEAR;
             }
         } else {
@@ -1267,7 +1147,7 @@ public final class PvpMode {
             // farAwayTicks 只在主人连续待在 RANGED_ENGAGE_DISTANCE 以外、而且没往假人这边冲
             // 的时候累加；一靠近或者一冲过来就清零。所以主人正常拉扯、贴身对砍的时候，假人
             // 会一直用近战追人，只有对方真的跑到远处躲着（3 秒）才拉弓。
-            boolean farEnough = this.farAwayTicks >= RANGED_PATIENCE_TICKS;
+            boolean farEnough = this.farAwayTicks >= this.common.rangedPatienceTicks();
             // A draw takes 20+ ticks. Only take the bow out when the owner cannot be on top of the
             // fake before the arrow leaves; a drawing bot that gets rushed is a free kill.
             double safe = this.safeDrawDistance();
@@ -1292,7 +1172,7 @@ public final class PvpMode {
             // The spear reaches further than a sword; keep it while inside that band instead of
             // bouncing between the two at the exact threshold.
             double spearDistance = current == Choice.SPEAR ? 2.8D : 3.6D;
-            if (d >= spearDistance && this.hasUsable(Choice.SPEAR)) {
+            if (d >= spearDistance && this.spearUsable()) {
                 return Choice.SPEAR;
             }
         }
@@ -1308,7 +1188,7 @@ public final class PvpMode {
         if (this.hasUsable(Choice.MACE)) {
             return Choice.MACE;
         }
-        if (this.hasUsable(Choice.SPEAR)) {
+        if (this.spearUsable()) {
             return Choice.SPEAR;
         }
         return Choice.FIST;
@@ -1327,8 +1207,8 @@ public final class PvpMode {
         }
         return this.maceCooldown <= 0
                 && this.findItem(Items.WIND_CHARGE) != null
-                && this.distance >= MACE_COMBO_MIN_DISTANCE
-                && this.distance <= MACE_COMBO_MAX_DISTANCE;
+                && this.distance >= this.common.maceComboMinDistance()
+                && this.distance <= this.common.maceComboMaxDistance();
     }
 
     /**
@@ -1362,9 +1242,9 @@ public final class PvpMode {
      */
     private double safeDrawDistance() {
         double draw = switch (this.weapon) {
-            case CROSSBOW -> CROSSBOW_DRAW_TICKS;
-            case TRIDENT -> TRIDENT_DRAW_TICKS;
-            default -> BOW_DRAW_TICKS;
+            case CROSSBOW -> this.common.crossbowDrawTicks();
+            case TRIDENT -> this.common.tridentDrawTicks();
+            default -> this.common.bowDrawTicks();
         };
         double closing = Math.max(0.0D, this.closingSpeed);
         double needed = this.attackReach() + 1.5D + closing * draw;
@@ -1374,7 +1254,7 @@ public final class PvpMode {
     /** Below this distance the ranged weapon in hand has become a liability. */
     private double keepRangedDistance() {
         double closing = Math.max(0.0D, this.closingSpeed);
-        return Math.min(9.0D, RANGED_ABORT_DISTANCE + closing * 24.0D);
+        return Math.min(9.0D, this.common.rangedAbortDistance() + closing * 24.0D);
     }
 
     /** Room to back off while drawing; a wall right behind the fake makes a bow pointless. */
@@ -1412,6 +1292,11 @@ public final class PvpMode {
             return Choice.AXE;
         }
         return Choice.FIST;
+    }
+
+    /** Whether a spear may be picked at all (pvpbot.yml: difficulty.<n>.spear). */
+    private boolean spearUsable() {
+        return this.tuning.spear() && this.hasUsable(Choice.SPEAR);
     }
 
     private boolean hasUsable(Choice choice) {
@@ -1527,13 +1412,13 @@ public final class PvpMode {
             // reachMargin is "how far inside the vanilla reach this difficulty insists on being":
             // a beginner swings only when the target is properly in their face, not balanced on
             // the far edge of a 3-block reach, which is what made every hit look like a reach hack.
-            double reach = this.attackReach() - this.difficulty.reachMargin + 0.05D;
+            double reach = this.attackReach() - this.tuning.reachMargin() + 0.05D;
             double toBox = this.owner.getBoundingBox()
                     .distanceToSqr(this.player.getEyePosition(1.0F));
             return toBox <= reach * reach;
         } catch (Throwable t) {
             // A fork without these accessors: fall back to the centre distance of this sense pass.
-            return this.distance <= this.attackReach() - this.difficulty.reachMargin;
+            return this.distance <= this.attackReach() - this.tuning.reachMargin();
         }
     }
 
@@ -1559,7 +1444,7 @@ public final class PvpMode {
             // The server put this bow / crossbow / trident on cooldown. Drawing it anyway would
             // bypass the same gate ServerPlayerGameMode#useItem applies to a real player.
             this.cancelRanged();
-            this.rangedLockout = RANGED_LOCKOUT_TICKS;
+            this.rangedLockout = this.common.rangedLockoutTicks();
             return;
         }
         if (this.player.isUsingItem()) {
@@ -1582,7 +1467,7 @@ public final class PvpMode {
                     this.releaseShot(needed);
                 } else {
                     this.cancelRanged();
-                    this.rangedLockout = RANGED_LOCKOUT_TICKS;
+                    this.rangedLockout = this.common.rangedLockoutTicks();
                 }
             }
             return;
@@ -1737,6 +1622,9 @@ public final class PvpMode {
      * spear up, then drops it to stab when the charge window is over or the target is too close.
      */
     private void tickSpear() {
+        if (!this.tuning.spear()) {
+            return;
+        }
         if (this.weapon != Weapon.SPEAR) {
             this.cancelSpear();
             return;
@@ -1755,10 +1643,10 @@ public final class PvpMode {
         boolean usable = !this.itemOnCooldown(stack);
         if (this.spearCharging) {
             this.spearChargeTicks++;
-            boolean tooClose = this.distance < SPEAR_MIN_DISTANCE;
-            boolean tooFar = this.distance > (this.gliding ? 16.0D : SPEAR_RAISE_DISTANCE + 1.5D);
+            boolean tooClose = this.distance < this.common.spearMinDistance();
+            boolean tooFar = this.distance > (this.gliding ? 16.0D : this.common.spearRaiseDistance() + 1.5D);
             if (!this.player.isUsingItem() || !sight || tooClose || tooFar || !usable
-                    || this.spearChargeTicks > SPEAR_CHARGE_TICKS) {
+                    || this.spearChargeTicks > this.common.spearChargeTicks()) {
                 this.cancelSpear();
             }
             return;
@@ -1766,8 +1654,8 @@ public final class PvpMode {
         if (this.spearCooldown > 0 || !sight || !usable) {
             return;
         }
-        double raiseMin = this.gliding ? SPEAR_MIN_DISTANCE : SPEAR_RAISE_MIN_DISTANCE;
-        double raiseMax = this.gliding ? 12.0D : SPEAR_RAISE_DISTANCE;
+        double raiseMin = this.gliding ? this.common.spearMinDistance() : this.common.spearRaiseMinDistance();
+        double raiseMax = this.gliding ? 12.0D : this.common.spearRaiseDistance();
         if (this.distance < raiseMin || this.distance > raiseMax) {
             return;
         }
@@ -1789,7 +1677,7 @@ public final class PvpMode {
             }
             this.spearCharging = false;
             this.spearChargeTicks = 0;
-            this.spearCooldown = SPEAR_RAISE_COOLDOWN_TICKS;
+            this.spearCooldown = this.common.spearRaiseCooldownTicks();
         }
     }
 
@@ -1861,7 +1749,7 @@ public final class PvpMode {
                 if (this.takeoffCooldown <= 0) {
                     this.player.setDeltaMovement(this.player.getDeltaMovement().add(0.0D, 0.85D, 0.0D));
                     this.player.hurtMarked = true;
-                    this.takeoffCooldown = 12;
+                    this.takeoffCooldown = this.common.aerialTakeoffCooldownTicks();
                 }
                 return;
             }
@@ -1987,7 +1875,7 @@ public final class PvpMode {
         if (this.maceCooldown > 0 || !this.hasUsable(Choice.MACE)) {
             return;
         }
-        if (this.distance < MACE_COMBO_MIN_DISTANCE || this.distance > MACE_COMBO_MAX_DISTANCE) {
+        if (this.distance < this.common.maceComboMinDistance() || this.distance > this.common.maceComboMaxDistance()) {
             return;
         }
         if (this.player.isFallFlying() || this.gliding) {
@@ -2016,8 +1904,8 @@ public final class PvpMode {
             // handles the storage swap). Without this the hand keeps the leftover wind charge.
             this.switchTo(Choice.MACE);
             this.refreshWeapon();
-            this.maceJumpTicks = MACE_JUMP_TICKS;
-            this.maceCooldown = this.difficulty.maceComboCooldownTicks();
+            this.maceJumpTicks = this.common.maceJumpTicks();
+            this.maceCooldown = this.tuning.maceCooldown();
             this.kiteTicks = 0;
             this.dodgeTicks = 0;
             this.cancelSpear();
@@ -2098,7 +1986,7 @@ public final class PvpMode {
             double dz = to.z - eye.z;
             double horizontal = Math.sqrt(dx * dx + dz * dz);
             float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0D);
-            float error = this.difficulty.aimError * 0.5F;
+            float error = this.tuning.aimError() * 0.5F;
             float pitch;
             if (dive) {
                 pitch = 25.0F;
@@ -2106,7 +1994,7 @@ public final class PvpMode {
                 // Aim at the owner: above -> nose up (negative pitch), below -> dive a little.
                 pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.max(horizontal, 0.5D)));
             }
-            if (this.player.getY() - this.groundHeight() < AERIAL_LEVEL_HEIGHT) {
+            if (this.player.getY() - this.groundHeight() < this.common.aerialLevelHeight()) {
                 pitch = Math.min(pitch, -12.0F); // flare out before touching the ground
             }
             this.player.setYRot(yaw + (this.random.nextFloat() * 2.0F - 1.0F) * error);
@@ -2136,8 +2024,8 @@ public final class PvpMode {
 
     private boolean needsBoost() {
         double speed = this.player.getDeltaMovement().horizontalDistance();
-        return speed < AERIAL_BOOST_SPEED
-                || this.distance > AERIAL_BOOST_DISTANCE
+        return speed < this.common.aerialBoostSpeed()
+                || this.distance > this.common.aerialBoostDistance()
                 || this.player.getY() - this.owner.getY() > 8.0D
                 || this.player.horizontalCollision;
     }
@@ -2160,7 +2048,7 @@ public final class PvpMode {
             this.selectSlot(slot);
             this.player.gameMode.useItem(this.player, (ServerLevel) this.player.level(),
                     this.player.getMainHandItem(), InteractionHand.MAIN_HAND);
-            this.fireworkCooldown = 12;
+            this.fireworkCooldown = this.tuning.elytraBoostCooldownTicks();
             if (FakeConnection.debugMessages) {
                 Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
                         + " pvp air-boost dist=" + String.format(Locale.ROOT, "%.1f", this.distance));
@@ -2212,7 +2100,7 @@ public final class PvpMode {
             this.look();
             this.player.gameMode.useItem(this.player, (ServerLevel) this.player.level(),
                     this.player.getMainHandItem(), InteractionHand.MAIN_HAND);
-            this.windCooldown = 30;
+            this.windCooldown = this.common.aerialWindChargeCooldownTicks();
         } catch (Throwable ignored) {
         } finally {
             // Give the hand back: otherwise the fake lands still holding a wind charge instead of
@@ -2342,14 +2230,24 @@ public final class PvpMode {
                             + String.format(Locale.ROOT, "%.1f", this.player.getHealth()));
                 }
                 this.stopConsuming();
-                this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
+                this.consumeCooldown = this.common.consumeCooldownTicks();
                 return;
             }
-            if (++this.consumeTicks > CONSUME_TIMEOUT_TICKS) {
+            if (++this.consumeTicks > this.common.consumeTimeoutTicks()) {
                 this.cancelConsumeUse();
                 this.stopConsuming();
-                this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
+                this.consumeCooldown = this.common.consumeCooldownTicks();
             }
+            return;
+        }
+        if (this.consumeSwapPendingSlot >= 0) {
+            // 决定吃东西 / 喝药之后要花 inventory-swap-ticks 从背包里拿出来。
+            if (this.ticks < this.consumeSwapPendingAt) {
+                return;
+            }
+            int ready = this.consumeSwapPendingSlot;
+            this.consumeSwapPendingSlot = -1;
+            this.startConsuming(ready);
             return;
         }
         if (this.consumeCooldown > 0) {
@@ -2362,14 +2260,44 @@ public final class PvpMode {
         // 1. 药水：低血量先喝治疗，安全的时候补 buff。
         int potion = this.chooseDrinkSlot();
         if (potion >= 0) {
-            this.startConsuming(potion);
+            this.beginConsumeSwap(potion);
             return;
         }
         // 2. 食物：饿了才吃。
-        if (this.player.getHealth() > this.player.getMaxHealth() * EAT_HEALTH_FRACTION) {
+        if (this.player.getHealth() > this.player.getMaxHealth() * this.common.eatHealthFraction()) {
             return;
         }
-        this.startConsuming(this.chooseFoodSlot());
+        this.beginConsumeSwap(this.chooseFoodSlot());
+    }
+
+    /**
+     * 决定吃 / 喝之后先"开背包"：等 {@code inventory-swap-ticks} 再真正换进主手。
+     *
+     * <p>零延迟时直接换，保持老行为（也是 pvpbot.yml 里把这一项设成 0 的效果）。
+     */
+    private void beginConsumeSwap(int slot) {
+        if (slot < 0 || slot >= INVENTORY_SLOTS) {
+            this.consumeCooldown = this.common.consumeCooldownTicks();
+            return;
+        }
+        int swap = this.tuning.inventorySwapTicks();
+        if (swap <= 0) {
+            this.startConsuming(slot);
+            return;
+        }
+        this.consumeSwapPendingSlot = slot;
+        this.consumeSwapPendingAt = this.ticks + swap;
+        if (FakeConnection.debugMessages) {
+            Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                    + " pvp 打开背包拿食物/药水（槽位 " + slot + "，" + swap + " tick 后使用）");
+        }
+    }
+
+    /** True while an inventory swap is in progress and the fake therefore cannot attack. */
+    private boolean swappingItem() {
+        return (this.totemSwapSlot >= 0 && this.ticks < this.totemSwapAt)
+                || (this.potionSwapSlot >= 0 && this.ticks < this.potionSwapAt)
+                || (this.consumeSwapPendingSlot >= 0 && this.ticks < this.consumeSwapPendingAt);
     }
 
     /**
@@ -2378,10 +2306,11 @@ public final class PvpMode {
      * @param slot food or drinkable-potion slot, or {@code -1} when nothing is worth consuming
      */
     private void startConsuming(int slot) {
+        this.consumeSwapPendingSlot = -1;
         if (slot < 0 || slot >= INVENTORY_SLOTS) {
             // Nothing edible / drinkable (or every candidate was on cooldown): stop retrying
             // every tick.
-            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
+            this.consumeCooldown = this.common.consumeCooldownTicks();
             return;
         }
         ItemStack candidate = this.player.getInventory().getItem(slot);
@@ -2389,7 +2318,7 @@ public final class PvpMode {
                 || !(candidate.has(DataComponents.FOOD) || candidate.is(Items.POTION))) {
             // The server put this item on cooldown (a 15-second bread rule, a use_cooldown
             // component, …). A real client's right click does nothing, so the fake must not use it.
-            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
+            this.consumeCooldown = this.common.consumeCooldownTicks();
             return;
         }
         this.setBlocking(false);
@@ -2417,7 +2346,7 @@ public final class PvpMode {
         }
         ItemStack held = this.player.getMainHandItem();
         if (held.isEmpty() || !(held.has(DataComponents.FOOD) || held.is(Items.POTION))) {
-            this.consumeCooldown = CONSUME_COOLDOWN_TICKS;
+            this.consumeCooldown = this.common.consumeCooldownTicks();
             return;
         }
         this.player.startUsingItem(InteractionHand.MAIN_HAND);
@@ -2443,7 +2372,7 @@ public final class PvpMode {
         FoodData data = this.player.getFoodData();
         var inventory = this.player.getInventory();
         boolean critical = this.player.getHealth()
-                <= this.player.getMaxHealth() * GOLDEN_APPLE_HEALTH_FRACTION;
+                <= this.player.getMaxHealth() * this.common.goldenAppleHealthFraction();
         int bestNormal = -1;
         int bestNormalScore = Integer.MIN_VALUE;
         int bestGolden = -1;
@@ -2502,7 +2431,7 @@ public final class PvpMode {
         float forward = 0.0F;
         float strafe = 0.0F;
         boolean jump = false;
-        if (this.engaged && this.owner != null && this.distance < EAT_FLEE_DISTANCE) {
+        if (this.engaged && this.owner != null && this.distance < this.common.eatFleeDistance()) {
             if (this.canWalk(-1.0D)) {
                 forward = -1.0F;
             }
@@ -2649,7 +2578,7 @@ public final class PvpMode {
             if (have == null) {
                 return true;
             }
-            if (have.getDuration() > POTION_REFRESH_TICKS) {
+            if (have.getDuration() > this.common.potionRefreshTicks()) {
                 continue; // 这个效果还够久，不用补
             }
             if (have.getAmplifier() > wanted.getAmplifier()) {
@@ -2708,7 +2637,7 @@ public final class PvpMode {
     /** 现在该喝哪瓶药水；{@code -1} 表示不喝。 */
     private int chooseDrinkSlot() {
         boolean low = this.player.getHealth()
-                <= this.player.getMaxHealth() * POTION_HEAL_HEALTH_FRACTION;
+                <= this.player.getMaxHealth() * this.common.potionHealHealthFraction();
         if (low) {
             // 先救命：瞬间治疗比任何 buff 都值钱。
             int heal = this.findPotion(true, PotionRole.SELF, true, this.player, true, false);
@@ -2727,7 +2656,7 @@ public final class PvpMode {
     /** 该往自己脚下扔哪瓶溅射药水；{@code -1} 表示不扔。 */
     private int chooseSelfSplashSlot() {
         boolean low = this.player.getHealth()
-                <= this.player.getMaxHealth() * POTION_HEAL_HEALTH_FRACTION;
+                <= this.player.getMaxHealth() * this.common.potionHealHealthFraction();
         if (low) {
             int heal = this.findPotion(false, PotionRole.SELF, true, this.player, true, false);
             if (heal >= 0) {
@@ -2740,7 +2669,7 @@ public final class PvpMode {
     /** 该往对手身上扔哪瓶 debuff 药水；{@code -1} 表示不扔。 */
     private int chooseOwnerSplashSlot() {
         if (!this.engaged || this.owner == null
-                || this.distance > POTION_THROW_DISTANCE || !this.hasSight()) {
+                || this.distance > this.common.potionThrowDistance() || !this.hasSight()) {
             return -1;
         }
         return this.findPotion(false, PotionRole.HOSTILE, false, this.owner, false, false);
@@ -2761,15 +2690,46 @@ public final class PvpMode {
             // 拉弓、举盾、喝药水的时候腾不出手扔瓶子。
             return;
         }
+        if (this.potionSwapSlot >= 0) {
+            // 上次决定扔药水后"开背包换物品"的时间还没走完。
+            if (this.ticks < this.potionSwapAt) {
+                return;
+            }
+            int ready = this.potionSwapSlot;
+            boolean atOwner = this.potionSwapAtOwner;
+            this.potionSwapSlot = -1;
+            if (ready < 0 || ready >= INVENTORY_SLOTS
+                    || !this.player.getInventory().getItem(ready).is(Items.SPLASH_POTION)) {
+                return;
+            }
+            if (this.throwPotion(ready, atOwner)) {
+                this.potionCooldown = this.common.potionCooldownTicks();
+            }
+            return;
+        }
         int slot = this.chooseOwnerSplashSlot();
         boolean atOwner = slot >= 0;
         if (!atOwner) {
             slot = this.chooseSelfSplashSlot();
         }
-        if (slot < 0 || !this.throwPotion(slot, atOwner)) {
+        if (slot < 0) {
             return;
         }
-        this.potionCooldown = POTION_COOLDOWN_TICKS;
+        int swap = this.tuning.inventorySwapTicks();
+        if (swap > 0) {
+            this.potionSwapSlot = slot;
+            this.potionSwapAtOwner = atOwner;
+            this.potionSwapAt = this.ticks + swap;
+            if (FakeConnection.debugMessages) {
+                Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                        + " pvp 打开背包拿药水（槽位 " + slot + "，" + swap + " tick 后扔）");
+            }
+            return;
+        }
+        if (!this.throwPotion(slot, atOwner)) {
+            return;
+        }
+        this.potionCooldown = this.common.potionCooldownTicks();
     }
 
     /**
@@ -2864,7 +2824,7 @@ public final class PvpMode {
             this.totemCheckTicks--;
             return;
         }
-        this.totemCheckTicks = TOTEM_CHECK_INTERVAL;
+        this.totemCheckTicks = this.common.totemCheckInterval();
         if (this.player.isDeadOrDying() || this.player.isUsingItem()) {
             // 换手会打断正在喝的东西 / 拉开的弓 / 举起的盾。
             return;
@@ -2872,13 +2832,53 @@ public final class PvpMode {
         var inventory = this.player.getInventory();
         ItemStack offhand = inventory.getItem(OFFHAND_SLOT);
         if (!offhand.isEmpty() && offhand.is(Items.TOTEM_OF_UNDYING)) {
+            this.totemSwapSlot = -1;
             return;
         }
         if (!offhand.isEmpty() && offhand.has(DataComponents.BLOCKS_ATTACKS)) {
+            this.totemSwapSlot = -1;
+            return;
+        }
+        if (this.totemSwapSlot >= 0) {
+            // 上一次"开背包换图腾"的时间还没走完。
+            if (this.ticks < this.totemSwapAt) {
+                return;
+            }
+            int ready = this.totemSwapSlot;
+            this.totemSwapSlot = -1;
+            if (ready < 0 || ready >= INVENTORY_SLOTS || ready == OFFHAND_SLOT
+                    || (ready >= 36 && ready <= 39)
+                    || !inventory.getItem(ready).is(Items.TOTEM_OF_UNDYING)) {
+                return;
+            }
+            this.moveTotemToOffhand(ready);
             return;
         }
         int slot = this.findItemSlot(Items.TOTEM_OF_UNDYING);
         if (slot < 0 || slot == OFFHAND_SLOT || (slot >= 36 && slot <= 39)) {
+            return;
+        }
+        int swap = this.tuning.inventorySwapTicks();
+        if (swap > 0) {
+            this.totemSwapSlot = slot;
+            this.totemSwapAt = this.ticks + swap;
+            if (FakeConnection.debugMessages) {
+                Bukkit.getLogger().info("[SunPlayer][debug] 假人 " + this.player.getGameProfile().name()
+                        + " pvp 打开背包换图腾（槽位 " + slot + "，" + swap + " tick 后到位）");
+            }
+            return;
+        }
+        this.moveTotemToOffhand(slot);
+    }
+
+    /** Performs the totem swap (no delay); only called once the inventory time has elapsed. */
+    private void moveTotemToOffhand(int slot) {
+        var inventory = this.player.getInventory();
+        ItemStack offhand = inventory.getItem(OFFHAND_SLOT);
+        if (slot < 0 || slot >= INVENTORY_SLOTS || slot == OFFHAND_SLOT) {
+            return;
+        }
+        if (!inventory.getItem(slot).is(Items.TOTEM_OF_UNDYING)) {
             return;
         }
         ItemStack totem = inventory.getItem(slot).copy();
@@ -2966,11 +2966,11 @@ public final class PvpMode {
         this.ownerCharge = charge;
     }
 
-    /** 主人这一刀刚挥完、武器还空着：这是我能抢刀的空窗（见 {@link #PUNISH_WINDOW_TICKS}）。 */
+    /** 主人这一刀刚挥完、武器还空着：这是我能抢刀的空窗（见 {@link #this.common.punishWindowTicks()}）。 */
     private boolean punishWindow() {
-        return this.difficulty.readsOpponent()
-                && this.ownerSwingAge <= PUNISH_WINDOW_TICKS
-                && this.ownerCharge < PUNISH_CHARGE_MAX;
+        return this.tuning.punishWindow()
+                && this.ownerSwingAge <= this.common.punishWindowTicks()
+                && this.ownerCharge < this.common.punishChargeMax();
     }
 
     /**
@@ -3003,13 +3003,13 @@ public final class PvpMode {
      */
     private void updateFarAway() {
         if (!this.engaged || this.owner == null
-                || this.distance < RANGED_ENGAGE_DISTANCE
-                || this.closingSpeed > RANGED_CLOSING_TOLERANCE
+                || this.distance < this.common.rangedEngageDistance()
+                || this.closingSpeed > this.common.rangedClosingTolerance()
                 || !this.hasSight()) {
             this.farAwayTicks = 0;
             return;
         }
-        if (this.farAwayTicks < RANGED_PATIENCE_TICKS) {
+        if (this.farAwayTicks < this.common.rangedPatienceTicks()) {
             this.farAwayTicks++;
         }
     }
@@ -3042,13 +3042,13 @@ public final class PvpMode {
                 return;
             }
             double range = this.player.distanceTo(handle);
-            if (range > MAX_CHASE_DISTANCE) {
+            if (range > this.common.maxChaseDistance()) {
                 return;
             }
             this.owner = handle;
             // How fast the gap is closing: a sprinting owner covers ~0.28 blocks per tick, so this
             // is what tells the fake "there is no time to draw a bow, keep the sword out".
-            double cadence = Math.max(1, this.difficulty.reactionTicks);
+            double cadence = Math.max(1, this.tuning.reactionTicks());
             double delta = previousDistance == Double.MAX_VALUE
                     ? 0.0D : (previousDistance - range) / cadence;
             this.closingSpeed = this.closingSpeed * 0.35D + delta * 0.65D;
@@ -3089,7 +3089,7 @@ public final class PvpMode {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0D);
         float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.max(horizontal, 1.0E-4D))));
-        float error = this.difficulty.aimError;
+        float error = this.tuning.aimError();
         this.aimYaw = yaw + (this.random.nextFloat() * 2.0F - 1.0F) * error;
         float shakyPitch = pitch + (this.random.nextFloat() * 2.0F - 1.0F) * error * 0.5F;
         this.aimPitch = Math.max(-90.0F, Math.min(90.0F, shakyPitch));
@@ -3103,7 +3103,7 @@ public final class PvpMode {
         if (length < 1.0E-4D) {
             return true;
         }
-        return view.normalize().dot(toMe.scale(1.0D / length)) > THREAT_DOT;
+        return view.normalize().dot(toMe.scale(1.0D / length)) > this.common.threatDot();
     }
 
     private void look() {
@@ -3121,10 +3121,10 @@ public final class PvpMode {
         // Being hit is the one cue that needs no reaction delay or dice roll: every difficulty
         // reacts to a hit, only the higher ones react well.
         if (this.player.hurtTime >= 9) {
-            this.startDodge(0.55F + this.difficulty.dodgeChance * 0.45F);
+            this.startDodge(0.55F + this.tuning.dodgeChance() * 0.45F);
             return;
         }
-        if (this.difficulty.readsOpponent() && this.ownerSwingAge <= SWING_DODGE_LOCKOUT_TICKS) {
+        if (this.tuning.punishWindow() && this.ownerSwingAge <= this.common.swingDodgeLockoutTicks()) {
             // 他这一刀刚挥出去：现在是我的空窗，压上去补刀比躲有意义（见 afterTick 的抢刀）。
             return;
         }
@@ -3140,8 +3140,8 @@ public final class PvpMode {
             // 处一路闪避，45 秒一次都没出手。正确的选择是贴进去，而不是在两人都够不到的距离上跳舞。
             return;
         }
-        if (this.random.nextFloat() < this.difficulty.dodgeChance * 0.5F) {
-            this.startDodge(this.difficulty.dodgeChance);
+        if (this.random.nextFloat() < this.tuning.dodgeChance() * 0.5F) {
+            this.startDodge(this.tuning.dodgeChance());
         }
     }
 
@@ -3206,7 +3206,7 @@ public final class PvpMode {
             // Keep it up: dropping and re-raising costs the block delay every time.
             return this.distance <= 6.0D;
         }
-        return this.random.nextFloat() < this.difficulty.blockChance;
+        return this.random.nextFloat() < this.tuning.blockChance();
     }
 
     private void setBlocking(boolean value) {
@@ -3314,8 +3314,8 @@ public final class PvpMode {
         if (--this.strafeTicks <= 0) {
             // 绕圈走位（0.14.0）：方向保持一段（难度越高越稳），到点再挑边。以前是固定 8-17 tick
             // 随机翻转，看起来像原地抖腿，不像在对手身边绕圈。
-            this.strafeTicks = STRAFE_HOLD_BASE_TICKS + this.random.nextInt(STRAFE_HOLD_JITTER_TICKS)
-                    + this.difficulty.reactionTicks;
+            this.strafeTicks = this.common.strafeHoldBaseTicks() + this.random.nextInt(this.common.strafeHoldJitterTicks())
+                    + this.tuning.reactionTicks();
             this.strafeDir = this.chooseStrafeDir();
         }
 
@@ -3345,18 +3345,18 @@ public final class PvpMode {
             // While a draw is in progress there is no time to stand still, so the retreat starts
             // one step earlier than the plain "hold" distance.
             double hold = this.player.isUsingItem()
-                    ? Math.max(RANGED_MIN_DISTANCE, this.keepRangedDistance() + 1.5D)
-                    : RANGED_MIN_DISTANCE;
+                    ? Math.max(this.common.rangedMinDistance(), this.keepRangedDistance() + 1.5D)
+                    : this.common.rangedMinDistance();
             if (this.distance < hold) {
                 if (this.canWalk(-1.0D)) {
                     forward = -1.0F;
                 }
                 sprint = true;
-            } else if (this.distance > RANGED_MAX_DISTANCE) {
+            } else if (this.distance > this.common.rangedMaxDistance()) {
                 forward = 1.0F;
-                sprint = this.difficulty.sprint && this.distance > RANGED_MAX_DISTANCE + 4.0D;
+                sprint = this.tuning.sprint() && this.distance > this.common.rangedMaxDistance() + 4.0D;
             }
-            if (this.difficulty.strafe) {
+            if (this.tuning.strafe()) {
                 strafe = this.strafeDir * 0.4F;
             }
             if (forward > 0.0F && !this.canWalk(1.0D)) {
@@ -3381,7 +3381,7 @@ public final class PvpMode {
             this.dodgeTicks--;
             strafe = this.dodgeStrafe;
             forward = -0.2F;
-            if (this.difficulty.jumpDodge && this.dodgeTicks == 6) {
+            if (this.tuning.jumpDodge() && this.dodgeTicks == 6) {
                 jump = true;
             }
         } else if (this.kiteTicks > 0) {
@@ -3396,14 +3396,14 @@ public final class PvpMode {
                 if (this.distance > 1.1D) {
                     forward = 1.0F;
                 }
-                if (this.difficulty.strafe && this.distance < 6.0D) {
+                if (this.tuning.strafe() && this.distance < 6.0D) {
                     strafe = this.strafeDir * 0.7F;
                 }
             } else {
                 if (this.distance < 2.55D && this.canWalk(-1.0D)) {
                     forward = -1.0F;
                 }
-                if (this.difficulty.strafe && this.distance < 6.0D) {
+                if (this.tuning.strafe() && this.distance < 6.0D) {
                     strafe = this.strafeDir * 0.5F;
                 }
             }
@@ -3412,29 +3412,29 @@ public final class PvpMode {
                 // A spear cannot hit anything closer than ~2 blocks (AttackRange.min_reach = 2.0)
                 // and stops reaching at 4.5. Sit in the window where both the stab and the raised
                 // spear's kinetic ray connect, instead of hugging the owner like a sword fighter.
-                if (this.distance > SPEAR_SWEET_MAX) {
+                if (this.distance > this.common.spearSweetMax()) {
                     forward = 1.0F;
-                } else if (this.distance < SPEAR_SWEET_MIN && this.canWalk(-1.0D)) {
+                } else if (this.distance < this.common.spearSweetMin() && this.canWalk(-1.0D)) {
                     forward = -0.6F;
                 }
             } else {
-                double reach = this.attackReach() - this.difficulty.reachMargin;
+                double reach = this.attackReach() - this.tuning.reachMargin();
                 if (this.distance > reach - 0.25D) {
                     forward = 1.0F;
-                    sprint = this.difficulty.sprint && this.distance > 4.5D;
+                    sprint = this.tuning.sprint() && this.distance > 4.5D;
                 } else if (this.distance < 1.1D) {
                     forward = -0.4F;
                 }
             }
-            if (this.difficulty.strafe && this.distance < 6.0D) {
-                boolean inBand = this.distance <= this.attackReach() - this.difficulty.reachMargin + 0.1D;
+            if (this.tuning.strafe() && this.distance < 6.0D) {
+                boolean inBand = this.distance <= this.attackReach() - this.tuning.reachMargin() + 0.1D;
                 if (inBand) {
                     // 已进射程：横向拉满绕着他转，前后只做半径修正（见 STRAFE_CIRCLE_RADIUS）。
                     strafe = this.strafeDir;
-                    double circle = this.attackReach() * STRAFE_CIRCLE_RADIUS;
-                    if (this.distance < circle - STRAFE_CIRCLE_TOLERANCE) {
+                    double circle = this.attackReach() * this.common.strafeCircleRadius();
+                    if (this.distance < circle - this.common.strafeCircleTolerance()) {
                         forward = this.canWalk(-1.0D) ? -0.45F : 0.0F;
-                    } else if (this.distance > circle + STRAFE_CIRCLE_TOLERANCE) {
+                    } else if (this.distance > circle + this.common.strafeCircleTolerance()) {
                         forward = 0.7F;
                     } else {
                         forward = 0.0F;
@@ -3460,7 +3460,7 @@ public final class PvpMode {
             // target is inside the spear's minimum reach the charge stops pushing and backs off —
             // a spear that keeps hugging does no damage at all (min_reach = 2 blocks).
             sprint = true;
-            if (this.distance > SPEAR_SWEET_MIN) {
+            if (this.distance > this.common.spearSweetMin()) {
                 forward = Math.max(forward, 0.85F);
             }
         }
@@ -3610,7 +3610,7 @@ public final class PvpMode {
                 + " " + target
                 + " 武器=" + this.weapon
                 + " 接近=" + String.format(Locale.ROOT, "%.2f", this.closingSpeed)
-                + " 远离=" + this.farAwayTicks + "/" + RANGED_PATIENCE_TICKS
+                + " 远离=" + this.farAwayTicks + "/" + this.common.rangedPatienceTicks()
                 + " 远程封锁=" + this.rangedLockout
                 + " 受击=" + this.hurtRecently
                 + " 血量=" + String.format(Locale.ROOT, "%.1f", this.player.getHealth())
