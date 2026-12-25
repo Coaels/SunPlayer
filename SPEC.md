@@ -2858,10 +2858,11 @@ fake-player-tag:
   - 从背包（不是快捷栏）换武器：`switchCooldown` 至少延长到 n tick；
   - 把该项设成 0 就回到旧行为（立刻换）。
 - 鞘翅 / 长矛按难度控制：
-  - 每档 `elytra: false` 等效 `--noely`（不继承、不装备，主人飞在天上时只在地面躲）；默认 1-2 档关、3-4 档开；
+  - 每档 `elytra` 只决定「会不会用鞘翅追人」：`false` 时鞘翅照常复制、只是主人飞在天上时在地面躲；
+    是否复制只看 `/pvpbot --noely`（不继承、不装备）。默认 1-2 档 false、3-4 档 true；
   - `elytra-boost-cooldown-ticks` 替代写死的 12（默认 20/18/16/12），低难度点火频率更低；
   - 每档 `spear: false` 时不选矛、已持矛按近战处理、不举矛；
-  - `--noely` 仍然优先；存档只记 `--noely` 标志（`noElytraFlag`），不把配置里的 `elytra: false` 写死进存档。
+  - `--noely` 仍然优先并单独记进存档；配置里的 `elytra: false` 不影响存档标志。
 
 ### 53.3 验证（Paper 1.21.11）
 
@@ -2873,6 +2874,15 @@ fake-player-tag:
   `pvpbot.yml` 里 `inventory-swap-ticks: 40 → 80` 后 reload 正常（无解析错误）。
 - 未复测到的部分：无头客户端第二次重连后聊天命令不再被这个测试服处理（与本次改动无关），所以改 80 之后的
   新 bot 没再生成出来；自定义值路径靠的与默认值同一条代码，默认值的 40 tick 已实测。
+
+### 53.4 0.16.1 修正：`elytra` 不再影响复制
+
+0.16.0 把每档 `elytra: false` 直接并进了「不复制鞘翅」（构造里 `noElytra = noElytra || !tuning.elytra()`），
+于是默认 1-2 档即使没带 `--noely` 也不继承鞘翅 —— 用户报「不复制鞘翅」。现在拆开：
+
+- `--noely` 是唯一决定「不复制 / 不装备」的开关（`noElytra` 字段只等于命令行标志）；
+- 每档 `elytra`（在 `plugins/SunPlayer/pvpbot.yml` 的 `difficulty.1..4.elytra`）只控制要不要拿鞘翅去追空中主人；
+  默认 1-2 false（复制了但在地面躲）、3-4 true。想改自己编辑该文件后 `/sunplayer reload`。
 
 ## 54. `message.yml` 可配置提示（0.16.0）
 

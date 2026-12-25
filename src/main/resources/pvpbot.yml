@@ -100,6 +100,8 @@ common:
   trident-draw-ticks: 12.0
 
 # 每档难度各自的参数。没有写出的项沿用上面这套内置默认值。
+# 每档的 elytra 只决定"会不会用鞘翅追人"：鞘翅本身照常从主人背包复制（除非 /pvpbot 带了 --noely）。
+# 想让某档飞起来就改成 true，想让它在地上躲就 false。
 difficulty:
   1:
     reaction-ticks: 16            # 反应时间（每 N tick 才重新判断瞄哪 / 举盾 / 躲）
@@ -121,7 +123,7 @@ difficulty:
     punish-window: false
     sprint-hit: false
     inventory-swap-ticks: 40      # 打开背包换物品要多久（图腾 / 药水 / 食物）
-    elytra: false                 # 这一档允不允许用鞘翅追人
+    elytra: false                 # 这一档会不会用鞘翅追人（鞘翅照常复制；--noely 才是不复制）
     elytra-boost-cooldown-ticks: 20
     spear: true
   2:

@@ -222,7 +222,8 @@ difficulty:
 每档难度各自有：反应时间、起手延迟与抖动、瞄准误差、挥空率、最低蓄力、出手距离、闪避/举盾概率、砍后硬直、
 是否疾跑/绕圈/跳劈/拉扯/暴击跳、重锤冷却、抢刀、疾跑撞击；以及换物品时间 `inventory-swap-ticks`、
 是否用鞘翅 `elytra`、烟花冷却 `elytra-boost-cooldown-ticks`、是否用长矛 `spear`。
-默认难度 1-2 不用鞘翅（等同于给它们加 `--noely`），3-4 才飞；想全开就把 `elytra` 改回 `true`。
+每档的 `elytra` 只决定「会不会用鞘翅追人」：鞘翅本身照常从主人背包复制，只有 `/pvpbot --noely` 才是
+不继承、不装备。默认 1-2 档 `false`（复制了但在地面躲）、3-4 档 `true`；想全开就把 1、2 档改成 `true`。
 
 **换物品时间**：换不死图腾、扔溅射药水、开始吃喝之前会先等 `inventory-swap-ticks`，这段时间不能攻击，
 等同于打开了背包；从背包（不在快捷栏）里换武器也会多等这么久。设为 `0` = 立刻换（老行为）。
@@ -571,8 +572,9 @@ Each difficulty has its own reaction time, attack delay and jitter, aim error, m
 reach margin, dodge/block chance, post-swing recovery, whether it sprints/strafes/jump-dodges/kites/crit-jumps,
 mace cooldown, punish window and sprint hits — plus the new `inventory-swap-ticks`, `elytra`,
 `elytra-boost-cooldown-ticks` and `spear`.
-By default difficulties 1-2 do not use an elytra (the same as `--noely` for them); 3-4 do. Set `elytra: true`
-for all of them if you want the old behaviour.
+Each difficulty's `elytra` only decides whether the bot chases an airborne owner with it: the elytra is
+still copied from the owner, and only `/pvpbot --noely` stops that. By default 1-2 are `false` (copied but
+kept on the ground) and 3-4 are `true`; set 1 and 2 to `true` if you want all of them to fly.
 
 **Inventory time**: swapping a totem into the offhand, throwing a splash potion or starting to eat/drink now
 waits `inventory-swap-ticks` first, and the bot cannot attack during that window — as if it had its inventory

@@ -296,9 +296,13 @@ public final class PvpMode {
      * {@link #equipGlider()} refuses to put one on, so an airborne owner is met with ground
      * dodging ({@link #dodgeAerial()}) instead of a chase.
      */
+    /**
+     * {@code /pvpbot ... --noely}: never inherit, equip or use an elytra. This is the only thing that
+     * stops the owner's elytra from being copied.
+     */
     private final boolean noElytra;
-    /** Only the {@code --noely} command flag; what the save file records. */
-    private final boolean noElytraFlag;
+    /** Whether this difficulty uses an elytra to chase an airborne owner (pvpbot.yml elytra). */
+    private final boolean elytraChase;
 
     /** The owner's server-side player, or {@code null} when not reachable this sense pass. */
     private Player owner;
@@ -485,9 +489,10 @@ public final class PvpMode {
         this.ownerId = ownerId;
         this.ownerName = ownerName;
         this.inheritOwner = inheritOwner;
-        // A difficulty whose pvpbot.yml stanza has elytra: false behaves like --noely.
-        this.noElytra = noElytra || !this.tuning.elytra();
-        this.noElytraFlag = noElytra;
+        // elytra (pvpbot.yml) only decides whether this difficulty chases with it; copying the
+        // owner's gear is unaffected, that is what --noely is for.
+        this.noElytra = noElytra;
+        this.elytraChase = this.tuning.elytra();
         this.random = player.getRandom();
         this.loadout = new ItemStack[INVENTORY_SLOTS];
         for (int slot = 0; slot < INVENTORY_SLOTS; slot++) {
@@ -514,7 +519,7 @@ public final class PvpMode {
      * no-elytra flag in {@link FakePlayerManager#PVP_NO_ELYTRA}.
      */
     public int savedPvpValue() {
-        return this.difficulty.number() | (this.noElytraFlag ? FakePlayerManager.PVP_NO_ELYTRA : 0);
+        return this.difficulty.number() | (this.noElytra ? FakePlayerManager.PVP_NO_ELYTRA : 0);
     }
 
     /** Whether a shield (anything with the block-attacks component) is in either hand right now. */
@@ -1731,6 +1736,11 @@ public final class PvpMode {
             if (hasGlider) {
                 this.stripElytra();
             }
+            this.dodgeAerial();
+            return;
+        }
+        if (!this.elytraChase) {
+            // This difficulty keeps the elytra it copied but does not chase with it.
             this.dodgeAerial();
             return;
         }
